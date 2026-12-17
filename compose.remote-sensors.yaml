@@ -1,0 +1,20 @@
+services:
+  api:
+    environment:
+      SENTINEL_SECURE_COOKIES: "true"
+      SENTINEL_REMOTE_SENSOR_GATEWAY: "true"
+      SENTINEL_ALLOWED_ORIGINS: '["${SENTINEL_SENSOR_ALLOWED_ORIGIN:?Set the exact HTTPS gateway origin in .env}"]'
+  sensor-gateway:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${SENTINEL_SENSOR_BIND_IP:?Set a private IPv4 address for the gateway}:8443:8443"
+    volumes:
+      - ./frontend/nginx.remote-sensor.conf:/etc/nginx/conf.d/default.conf:ro
+      - ${SENTINEL_SENSOR_TLS_CERT_FILE:?Set a trusted TLS certificate path}:/etc/nginx/tls/server.crt:ro
+      - ${SENTINEL_SENSOR_TLS_KEY_FILE:?Set the matching private key path}:/etc/nginx/tls/server.key:ro
+    depends_on:
+      api: {condition: service_healthy}
+    networks: [internal]

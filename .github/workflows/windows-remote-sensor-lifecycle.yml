@@ -1,0 +1,67 @@
+name: Remote Windows sensor lifecycle qualification
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  qualify-remote-sensor:
+    name: Qualify service lifecycle on a clean Windows runner
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      KG_REMOTE_SENSOR_CI: 1
+    steps:
+      - name: Check out source without a write token
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+
+      - name: Install locked remote sensor build dependencies
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m venv .venv
+          python -m pip install --disable-pip-version-check -r backend\requirements.lock.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Locked Python dependency installation failed.' }
+          python -m pip install --disable-pip-version-check --no-deps --editable backend
+          if ($LASTEXITCODE -ne 0) { throw 'KingsGuard package installation failed.' }
+
+      - name: Check lifecycle guards and scripts before installation
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          node scripts\check_remote_sensor_lifecycle.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Remote sensor lifecycle policy checks failed.' }
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\test_remote_sensor_lifecycle.ps1 -ParseOnly
+          if ($LASTEXITCODE -ne 0) { throw 'Remote sensor lifecycle PowerShell runner did not parse.' }
+
+      - name: Build and verify standalone remote sensor package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\build_remote_sensor.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Standalone remote sensor package build failed.' }
+
+      - name: Exercise one-use enrollment and Windows service lifecycle
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\test_remote_sensor_lifecycle.ps1 -PackagePath dist\KingsGuard-Windows-Sensor-0.1.0.zip
+          if ($LASTEXITCODE -ne 0) { throw 'Hosted remote sensor lifecycle qualification failed.' }

@@ -1,0 +1,36 @@
+[Unit]
+Description=KingsGuard passive Suricata EVE sensor
+After=network-online.target suricata.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=kingsguard
+Group=kingsguard
+SupplementaryGroups=suricata
+ExecStart=/opt/kingsguard-suricata/venv/bin/kingsguard-suricata-sensor run
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+LockPersonality=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+MemoryMax=512M
+TasksMax=32
+ReadOnlyPaths=/var/log/suricata
+ReadWritePaths=/var/lib/kingsguard-suricata
+StateDirectory=kingsguard-suricata
+StateDirectoryMode=0700
+
+[Install]
+WantedBy=multi-user.target

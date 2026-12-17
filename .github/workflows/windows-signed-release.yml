@@ -1,0 +1,141 @@
+name: Windows signed release artifact
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    name: Test, sign, and package Windows client
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+    runs-on: windows-latest
+    timeout-minutes: 90
+    environment: windows-code-signing
+    permissions:
+      contents: read
+    steps:
+      - name: Check out source without a write token
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check release tag matches the desktop version
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (Get-Content desktop/package.json -Raw | ConvertFrom-Json).version
+          if ($env:GITHUB_REF_NAME -ne "v$version") { throw 'The release tag must exactly match the desktop package version.' }
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+
+      - name: Install pinned Python build dependencies
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m venv .venv
+          python -m pip install --upgrade uv
+          uv pip install --python .venv\Scripts\python.exe -r backend\requirements.lock.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Python lockfile installation failed.' }
+          uv pip install --python .venv\Scripts\python.exe --no-deps -e backend
+          if ($LASTEXITCODE -ne 0) { throw 'KingsGuard package installation failed.' }
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm.cmd ci
+
+      - name: Install desktop builder dependencies
+        working-directory: desktop
+        run: npm.cmd ci
+
+      - name: Run backend tests and lint
+        working-directory: backend
+        shell: pwsh
+        run: |
+          ..\.venv\Scripts\python.exe -m pytest -q
+          if ($LASTEXITCODE -ne 0) { throw 'Backend tests failed.' }
+          ..\.venv\Scripts\ruff.exe check sentinel tests migrations
+          if ($LASTEXITCODE -ne 0) { throw 'Python lint failed.' }
+
+      - name: Run desktop build policy tests
+        working-directory: desktop
+        run: npm test
+
+      - name: Build dashboard and run browser tests
+        working-directory: frontend
+        shell: pwsh
+        run: |
+          npm.cmd run build
+          if ($LASTEXITCODE -ne 0) { throw 'Dashboard build failed.' }
+          npx.cmd playwright install chromium
+          if ($LASTEXITCODE -ne 0) { throw 'Playwright Chromium installation failed.' }
+          npm.cmd run test:e2e
+          if ($LASTEXITCODE -ne 0) { throw 'Dashboard browser tests failed.' }
+
+      - name: Build signed Windows installer
+        working-directory: desktop
+        shell: pwsh
+        env:
+          KINGSGUARD_SIGNING_PFX_BASE64: ${{ secrets.KINGSGUARD_SIGNING_PFX_BASE64 }}
+          KINGSGUARD_SIGNING_PFX_PASSWORD: ${{ secrets.KINGSGUARD_SIGNING_PFX_PASSWORD }}
+          KINGSGUARD_SIGNING_PUBLISHER: ${{ vars.KINGSGUARD_SIGNING_PUBLISHER }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ([string]::IsNullOrWhiteSpace($env:KINGSGUARD_SIGNING_PFX_BASE64) -or [string]::IsNullOrWhiteSpace($env:KINGSGUARD_SIGNING_PFX_PASSWORD) -or [string]::IsNullOrWhiteSpace($env:KINGSGUARD_SIGNING_PUBLISHER)) {
+            throw 'The protected signing environment is missing its certificate, password, or publisher setting.'
+          }
+          $certificatePath = Join-Path $env:RUNNER_TEMP ("KingsGuard-signing-$([guid]::NewGuid().ToString('N')).pfx")
+          try {
+            $certificateBytes = [Convert]::FromBase64String($env:KINGSGUARD_SIGNING_PFX_BASE64)
+            [System.IO.File]::WriteAllBytes($certificatePath, $certificateBytes)
+            $certificatePassword = $env:KINGSGUARD_SIGNING_PFX_PASSWORD
+            Remove-Item Env:KINGSGUARD_SIGNING_PFX_BASE64
+            Remove-Item Env:KINGSGUARD_SIGNING_PFX_PASSWORD
+            Remove-Variable certificateBytes -ErrorAction SilentlyContinue
+            $env:WIN_CSC_LINK = $certificatePath
+            $env:WIN_CSC_KEY_PASSWORD = $certificatePassword
+            $env:KINGSGUARD_SIGNED_RELEASE = '1'
+            Remove-Variable certificatePassword -ErrorAction SilentlyContinue
+            npm.cmd run build:win
+            if ($LASTEXITCODE -ne 0) { throw 'The signed Windows installer build failed.' }
+          } finally {
+            Remove-Item -LiteralPath $certificatePath -Force -ErrorAction SilentlyContinue
+            Remove-Item Env:WIN_CSC_LINK -ErrorAction SilentlyContinue
+            Remove-Item Env:WIN_CSC_KEY_PASSWORD -ErrorAction SilentlyContinue
+            Remove-Item Env:KINGSGUARD_SIGNED_RELEASE -ErrorAction SilentlyContinue
+          }
+
+      - name: Verify Authenticode publisher and write checksum
+        shell: pwsh
+        env:
+          KINGSGUARD_SIGNING_PUBLISHER: ${{ vars.KINGSGUARD_SIGNING_PUBLISHER }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (Get-Content desktop/package.json -Raw | ConvertFrom-Json).version
+          $installer = Get-Item -LiteralPath "desktop\dist\KingsGuard-Setup-$version-x64.exe"
+          .\scripts\verify_windows_installer.ps1 -InstallerPath $installer.FullName -Mode Required -ExpectedPublisher $env:KINGSGUARD_SIGNING_PUBLISHER
+          $digest = (Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$digest *$($installer.Name)" | Set-Content -LiteralPath 'desktop\dist\SHA256SUMS.txt' -Encoding ascii
+
+      - name: Upload verified installer artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: KingsGuard-Windows-${{ github.ref_name }}
+          path: |
+            desktop/dist/KingsGuard-Setup-*-x64.exe
+            desktop/dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14

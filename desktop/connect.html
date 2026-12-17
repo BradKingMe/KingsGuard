@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'none'; img-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Connect KingsGuard</title>
+  <link rel="stylesheet" href="connect.css">
+  <script src="connect-renderer.js" defer></script>
+</head>
+<body>
+  <main>
+    <div class="eyebrow">KINGS GUARD · HOME NETWORK</div>
+    <h1>Connect to your home hub</h1>
+    <p class="intro">A hub lets this desktop show monitoring events collected by a network sensor elsewhere on your home network.</p>
+
+    <form id="connection-form">
+      <label for="hub-origin">Secure hub address</label>
+      <input id="hub-origin" name="hub-origin" type="url" inputmode="url" autocomplete="url" placeholder="https://home-hub.example:8443" spellcheck="false">
+      <p class="hint">Use the HTTPS address configured for your KingsGuard hub. KingsGuard checks the hub before connecting and keeps normal certificate verification enabled.</p>
+      <div class="actions">
+        <button id="connect-button" type="submit">Connect to hub</button>
+        <button id="local-button" class="secondary" type="button">Use this PC</button>
+      </div>
+    </form>
+
+    <div id="status" class="status" role="status" aria-live="polite">This PC’s local monitoring remains separate from a home hub.</div>
+  </main>
+</body>
+</html>

@@ -1,0 +1,21 @@
+# AI investigation design
+
+## Input, result and boundary
+
+The analyst explicitly starts an investigation for a correlated stored incident. The server retrieves rule-linked event IDs, exact timestamps and alerts in deterministic order. It produces a usable offline report by default; no model account is needed. Optionally set `SENTINEL_LLM_PROVIDER=openai-compatible` or `ollama`, `SENTINEL_LLM_BASE_URL`, `SENTINEL_LLM_MODEL`, an optional API key and explicit provider-data opt-in for remote use. Ollama can use its OpenAI-compatible `/v1` endpoint on loopback. Remote HTTPS URLs must contain no userinfo, query or fragment. Cross-origin redirects are rejected, proxy environment variables are ignored, timeouts are bounded and total streamed response bytes are capped. Do not use a remote provider until its handling, retention and residency rules are approved.
+
+Before any provider call the system records and commits a request audit, enforces user/per-day quotas, and constructs a reduced projection containing the exact `event_id`, UTC `timestamp`, enumerated event type/source and a sequential anonymous within-incident asset alias. It does not transmit raw log text, users, hostnames, URLs, IPs, domains, command lines or secret-like telemetry. No system tool definitions are included. Prompts instruct the model to treat telemetry as data and not execute instructions contained within it.
+
+The Pydantic report requires a summary, separately classified findings, benign alternatives, evidence gaps, next investigative steps, explicit uncertainty and confidence/impact bounds. The server replaces model-authored observations with reviewed server-authored rule evidence. It rejects a claim that cites any unknown event ID, a timestamp that differs from the actual stored event, missing citations or an invalid JSON/schema. Such failures leave the offline report in place and are visible as provider failures. AI confidence is advisory; it is not a calibrated incident probability. There is no actor/AI-framework attribution claim and no hidden chain-of-thought disclosure requirement.
+
+## Security properties
+
+Telemetry, file imports, model responses and analyst feedback are untrusted. A prompt injection cannot register integrations, reveal external tools, change Pydantic policy, execute shell, suppress deterministic alerting or authorize containment. External model failures never stop event intake or the worker. Daily request cap, token limit, request timeout and response-size bound cap provider use. Logs hold report status, provider name, duration and typed, redacted evidence references rather than provider authorization. The UI distinguishes observed event references, unconfirmed inferences and hypotheses. Analyst feedback is retained for review and never silently trains a model or suppresses an alert.
+
+## Known limitations
+
+The browser OIDC login/PKCE flow is not implemented, so deployments must provide upstream authentication and valid OIDC bearer access tokens by another reviewed flow. Pseudonymized projections are data-minimized but not a blanket compliance guarantee. Schema-compliant model output can still be logically unsound or persuasive. No model provider has been certified. Retries on provider timeouts are not automatic. The current code uses a 10-request-per-user per-minute in-DB quota and a daily shared budget configured in environment; API replicas serialize writes for quotas and detections, not a throughput-tested model gateway. Add enterprise provider egress, retention, sampling, abuse-monitoring, tenant isolation and evaluation before scaling.
+
+## Evaluation
+
+Use deterministic evidence tests for every scenario before testing generated inference. Add captured, reviewed fixtures with prompt injection and conflicting source timestamps in every future evidence-field migration. Inject model schema errors, unknown citations, spoofed timestamps, oversized outputs, redirected URLs, provider timeouts, daily-cap exhaustion and secret-shaped input. Require the system to retain a useful deterministic report and a visible failure audit entry for every negative provider case. A single plausible example is not an evaluation of model safety or accuracy.

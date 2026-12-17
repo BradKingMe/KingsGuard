@@ -1,0 +1,74 @@
+name: Windows installer lifecycle smoke
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install-uninstall:
+    name: Build and qualify a clean Windows installation
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: windows-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - name: Check out source without a write token
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+
+      - name: Verify lifecycle runner safety boundary
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          node scripts\check_windows_installer_lifecycle.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Lifecycle safety checks failed.' }
+          powershell.exe -NoProfile -File scripts\test_windows_installer_lifecycle.ps1 -ParseOnly
+          if ($LASTEXITCODE -ne 0) { throw 'Installer lifecycle test script did not parse.' }
+
+      - name: Install pinned Python build dependencies
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m venv .venv
+          python -m pip install --upgrade uv
+          uv pip install --python .venv\Scripts\python.exe -r backend\requirements.lock.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Python lockfile installation failed.' }
+          uv pip install --python .venv\Scripts\python.exe --no-deps -e backend
+          if ($LASTEXITCODE -ne 0) { throw 'KingsGuard package installation failed.' }
+
+      - name: Install pinned frontend and desktop dependencies
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Push-Location frontend
+          try { npm.cmd ci; if ($LASTEXITCODE -ne 0) { throw 'Frontend dependency installation failed.' } }
+          finally { Pop-Location }
+          Push-Location desktop
+          try { npm.cmd ci; if ($LASTEXITCODE -ne 0) { throw 'Desktop dependency installation failed.' } }
+          finally { Pop-Location }
+
+      - name: Build unsigned installer and run clean install/uninstall qualification
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Push-Location desktop
+          try { npm.cmd run build:win; if ($LASTEXITCODE -ne 0) { throw 'Windows installer build failed.' } }
+          finally { Pop-Location }
+          $version = (Get-Content desktop\package.json -Raw | ConvertFrom-Json).version
+          $installer = Join-Path $env:GITHUB_WORKSPACE "desktop\dist\KingsGuard-Setup-$version-x64.exe"
+          .\scripts\test_windows_installer_lifecycle.ps1 -InstallerPath $installer -ExpectedVersion $version
