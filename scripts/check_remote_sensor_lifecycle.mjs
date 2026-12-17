@@ -35,6 +35,8 @@ requireText(workflow, [
   'KG_REMOTE_SENSOR_CI: 1',
   "python-version: '3.12'",
   "node-version: '22'",
+  "Join-Path $PWD '.venv\\Scripts\\python.exe'",
+  '& $python -m pip install',
   'scripts\\build_remote_sensor.ps1',
   'test_remote_sensor_lifecycle.ps1',
 ], 'Remote sensor lifecycle workflow')

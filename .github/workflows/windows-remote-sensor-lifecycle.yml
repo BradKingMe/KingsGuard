@@ -38,9 +38,10 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           python -m venv .venv
-          python -m pip install --disable-pip-version-check -r backend\requirements.lock.txt
+          $python = Join-Path $PWD '.venv\Scripts\python.exe'
+          & $python -m pip install --disable-pip-version-check -r backend\requirements.lock.txt
           if ($LASTEXITCODE -ne 0) { throw 'Locked Python dependency installation failed.' }
-          python -m pip install --disable-pip-version-check --no-deps --editable backend
+          & $python -m pip install --disable-pip-version-check --no-deps --editable backend
           if ($LASTEXITCODE -ne 0) { throw 'KingsGuard package installation failed.' }
 
       - name: Check lifecycle guards and scripts before installation
