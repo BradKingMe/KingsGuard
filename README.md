@@ -8,8 +8,9 @@ KingsGuard is a defensive event-ingestion, deterministic detection and analyst i
 
 Requirements for building the installer: Windows 10/11 x64, PowerShell, Python 3.12+, Node.js 22+, npm and `uv`.
 
+Open PowerShell at the repository root, then run:
+
 ```powershell
-cd C:\Users\bradk\SENTINEL
 .\scripts\setup.ps1
 Push-Location desktop
 npm.cmd run build:win
@@ -71,15 +72,19 @@ Visit `http://localhost:8080`. The Compose services are PostgreSQL, Redis, FastA
 
 ## Verify
 
+From the repository root, run:
+
 ```powershell
-cd C:\Users\bradk\SENTINEL\backend
+Push-Location backend
 ..\.venv\Scripts\python.exe -m alembic upgrade head
 ..\.venv\Scripts\python.exe -m pytest
 ..\.venv\Scripts\python.exe -m ruff check sentinel tests migrations
-cd ..\frontend
+Pop-Location
+Push-Location frontend
 npm.cmd ci
 npm.cmd run build
 npm.cmd run test:e2e
+Pop-Location
 ```
 
 The Playwright suite starts the native API and worker against a fresh isolated SQLite database. It needs `.env` and either installed Google Chrome or Playwright Chromium; if neither exists, run `npx playwright install chromium`. `npm audit` reports an upstream high severity `picomatch` advisory in Vite's development toolchain; the npm registry currently has no newer patched `picomatch` release. The Vite development server binds loopback only; the production image contains compiled static files and Nginx, not Vite or its development dependencies. Re-run audit and review a fixed upstream release before enabling wider development-server exposure.

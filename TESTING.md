@@ -4,14 +4,18 @@
 
 The backend integration suite builds a fresh SQLite schema per test, inserts only named local test users, calls the real FastAPI app and exercises the same durable worker. It tests all eight synthetic cases and exact expected rule sets, the benign zero-alert control, persistent queue reprocessing after a detector failure, signed scoped sensor ingestion and nonce replay, strict roles, CSRF/origin checks, security headers, audit redaction and tampering, offline citation references, explainable automation scoring, protected/unowned/live action rejection, independent approvals and simulated rollback. Suricata adapter tests cover allowlisted EVE alert/DNS/TLS normalization, omission of payload and unrelated protocol fields, oversized/malformed input rejection, stable IDs, sensor-priority rules, exact signed API acknowledgement and evidence-linked incident creation. Continuous Linux sensor tests cover initial baselining, complete and partial lines, UTF-8 rejection, oversized-record discard, renamed-file draining, cursor preservation when the outbox is full, Fernet-encrypted event retention through a hub outage, retry after recovery, HTTPS pairing, exact asset scope and bounded source-health heartbeats. Backend tests verify source-health authorization, schema limits, inventory reporting, migration columns and metric reset on key rotation. Source-health tests verify heartbeat-window aggregation, persistence across restarts, corrupt-state reporting and retention until acknowledgement. Desktop E2E verifies that the inventory shows report-window counters for a paired network sensor. These tests use synthetic records and temporary files, and do not run Suricata or capture network traffic. Windows-sensor tests cover allowlisted Event Log and firewall normalization, command-line privacy defaults, signing, HTTPS enforcement, durable cursor retries, event-log and firewall-file resets, partial firewall lines, signed firewall ingestion, admin/local-only click-to-run authorization, fixed runner arguments, secret exclusion from argv and parent-pipe shutdown. Packet-monitor tests use synthetic Ethernet/IP/DNS/TLS frames and a fake Packet Monitor API to check the 512-byte bound, no-capture permission probe, lifecycle cleanup, signed-batch detection, IOC expiration/allowlisting and role/scope checks without opening the Windows capture driver. Browser tests stub network start/stop routes and never launch a real collector. A PowerShell parser check validates the Windows reader without reading local event logs. Scenarios use TEST-NET documentation IPs; no test opens a socket or performs reconnaissance.
 
+From the repository root, run:
+
 ```powershell
-cd C:\Users\bradk\SENTINEL\backend
+Push-Location backend
 ..\.venv\Scripts\python.exe -m pytest -q
 ..\.venv\Scripts\python.exe -m ruff check sentinel tests migrations
-cd ..\frontend
+Pop-Location
+Push-Location frontend
 npm.cmd ci
 npm.cmd run build
 npm.cmd run test:e2e
+Pop-Location
 ```
 
 E2E runs through the real local API and React interface in Playwright Chromium. Install its browser on first run with `npx playwright install chromium`. Node/Vite/npm dependency update advisories require review and clean `npm audit` when registry access is available. Compose uses real PostgreSQL and Redis healthchecks; test database migration against production-equivalent PostgreSQL before changing schema policy.
