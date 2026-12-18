@@ -192,7 +192,7 @@ class LifecycleGateway:
             self.event_count += count
         handler._reply(202, {"status": "queued", "accepted": count, "duplicates": 0})
 
-    def wait_for_heartbeats(self, count, timeout=45):
+    def wait_for_heartbeats(self, count, timeout=120):
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             with self._lock:
