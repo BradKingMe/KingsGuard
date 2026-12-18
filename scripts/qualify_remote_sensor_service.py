@@ -660,6 +660,14 @@ def _wait_heartbeat(gateway, count, status_path):
                     "python_exception", "stderr_output",
                 }:
                     safe_health["stderr_category"] = stderr_category
+                exception_type = raw_health.get("stderr_exception_type")
+                if isinstance(exception_type, str) and exception_type in {
+                    "AttributeError", "ConnectionError", "FileNotFoundError", "ImportError", "IndexError",
+                    "KeyError", "MemoryError", "ModuleNotFoundError", "NameError", "NotImplementedError",
+                    "OSError", "PermissionError", "RuntimeError", "SSL.Error", "SystemError", "SystemExit",
+                    "TimeoutError", "TypeError", "ValueError", "pywintypes.error", "win32service.error",
+                }:
+                    safe_health["stderr_exception_type"] = exception_type
                 send_error = raw_health.get("last_send_error")
                 if "last_send_error" in raw_health and (
                     send_error is None

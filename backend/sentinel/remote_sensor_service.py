@@ -40,6 +40,12 @@ COLLECTOR_PHASES = {
 COLLECTOR_STDERR_CATEGORIES = {
     "runtime_loader", "missing_module", "access_denied", "tls_error", "argument_error", "python_exception", "stderr_output"
 }
+COLLECTOR_EXCEPTION_TYPES = {
+    "AttributeError", "ConnectionError", "FileNotFoundError", "ImportError", "IndexError", "KeyError",
+    "MemoryError", "ModuleNotFoundError", "NameError", "NotImplementedError", "OSError", "PermissionError",
+    "RuntimeError", "SSL.Error", "SystemError", "SystemExit", "TimeoutError", "TypeError", "ValueError",
+    "pywintypes.error", "win32service.error",
+}
 
 
 class RemoteSensorConfig(BaseModel):
@@ -485,7 +491,12 @@ def _watch_collector_stderr(process, health, health_lock):
         else:
             category = "stderr_output"
         with health_lock:
+            exception_match = re.match(r"^\s*([A-Za-z_][A-Za-z0-9_.]{0,79})(?::|\s)", line)
+            if exception_match and exception_match.group(1) in COLLECTOR_EXCEPTION_TYPES:
+                category = "missing_module" if exception_match.group(1) == "ModuleNotFoundError" else "python_exception"
             health["stderr_category"] = category
+            if exception_match and exception_match.group(1) in COLLECTOR_EXCEPTION_TYPES:
+                health["stderr_exception_type"] = exception_match.group(1)
 
 
 def _sanitize_collector_health(value):
@@ -509,6 +520,9 @@ def _sanitize_collector_health(value):
     stderr_category = value.get("stderr_category")
     if isinstance(stderr_category, str) and stderr_category in COLLECTOR_STDERR_CATEGORIES:
         health["stderr_category"] = stderr_category
+    exception_type = value.get("stderr_exception_type")
+    if isinstance(exception_type, str) and exception_type in COLLECTOR_EXCEPTION_TYPES:
+        health["stderr_exception_type"] = exception_type
     process_alive = value.get("process_alive")
     if isinstance(process_alive, bool):
         health["process_alive"] = process_alive
