@@ -49,6 +49,8 @@ class LifecycleGateway:
         self._lock = threading.Lock()
         self._consumed = False
         self._nonces: set[str] = set()
+        self.heartbeat_attempts = 0
+        self.rejected_heartbeats = 0
         self.heartbeats = 0
         self.event_count = 0
 
@@ -168,7 +170,11 @@ class LifecycleGateway:
         return True
 
     def _heartbeat(self, handler, body, payload):
+        with self._lock:
+            self.heartbeat_attempts += 1
         if not isinstance(payload, dict) or not self._verify_signature(handler, body):
+            with self._lock:
+                self.rejected_heartbeats += 1
             handler._reply(401, {"error": "heartbeat_rejected"})
             return
         with self._lock:
@@ -193,7 +199,12 @@ class LifecycleGateway:
                 if self.heartbeats >= count:
                     return
             time.sleep(0.25)
-        raise RuntimeError("Lifecycle collector did not send the expected signed heartbeat")
+        with self._lock:
+            counts = (
+                f"requests={self.heartbeat_attempts}, accepted={self.heartbeats}, "
+                f"rejected={self.rejected_heartbeats}"
+            )
+        raise RuntimeError(f"Lifecycle collector did not send the expected signed heartbeat ({counts})")
 
 
 def _write_test_certificates(ca_path: Path, certificate_path: Path, key_path: Path):
