@@ -375,11 +375,13 @@ def collector_command(config, state_dir, executable=None):
     return args
 
 
-def _collector_environment(secret):
+def _collector_environment(secret, runtime_data_dir=None):
     allowed = {"path", "systemroot", "windir", "temp", "tmp", "programdata", "programfiles", "programfiles(x86)"}
     environment = {key: value for key, value in os.environ.items() if key.casefold() in allowed}
     environment["SENTINEL_SENSOR_SECRET"] = secret
     environment["SENTINEL_SENSOR_SERVICE_STATUS"] = "1"
+    if runtime_data_dir is not None:
+        environment["SENTINEL_RUNTIME_DATA_DIR"] = str(Path(runtime_data_dir))
     return environment
 
 
@@ -388,7 +390,7 @@ def start_collector(config, state_dir, secret, executable=None):
     process = subprocess.Popen(
         args,
         cwd=str(Path(executable or sys.executable).resolve().parent),
-        env=_collector_environment(secret),
+        env=_collector_environment(secret, state_dir),
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,

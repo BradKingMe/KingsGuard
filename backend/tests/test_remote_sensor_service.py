@@ -316,6 +316,7 @@ def test_start_collector_uses_no_shell_and_never_places_key_in_arguments(monkeyp
     assert captured["stderr"] == service.subprocess.PIPE
     assert captured["text"] is True
     assert captured["env"]["SENTINEL_SENSOR_SERVICE_STATUS"] == "1"
+    assert Path(captured["env"]["SENTINEL_RUNTIME_DATA_DIR"]) == tmp_path
     assert SECRET not in captured["args"]
     assert captured["env"]["SENTINEL_SENSOR_SECRET"] == SECRET
 

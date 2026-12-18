@@ -645,11 +645,17 @@ def test_sensor_sends_initial_heartbeat_before_first_collection(tmp_path, monkey
 
     monkeypatch.setenv("SENTINEL_SENSOR_SECRET", "s" * 40)
     monkeypatch.delenv("SENTINEL_SENSOR_ENROLLMENT_TOKEN", raising=False)
+    monkeypatch.delenv("LOCALAPPDATA", raising=False)
     monkeypatch.setattr(sensor.httpx, "Client", Client)
     monkeypatch.setattr(sensor, "EncryptedEventSpool", Spool)
     monkeypatch.setattr(sensor, "validate_configuration", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(sensor, "tls_context", lambda *_args, **_kwargs: object())
     monkeypatch.setattr(sensor, "default_state_path", lambda _sensor_id: tmp_path / "state.json")
+    monkeypatch.setattr(
+        sensor,
+        "default_credential_path",
+        lambda _sensor_id: pytest.fail("credential path must not be resolved when a signing key is already provided"),
+    )
     monkeypatch.setattr(sensor, "heartbeat_outbox_status", lambda *_args, **_kwargs: {})
     monkeypatch.setattr(sensor, "send_heartbeat", lambda *_args, **_kwargs: order.append("heartbeat"))
     monkeypatch.setattr(
@@ -670,6 +676,19 @@ def test_sensor_sends_initial_heartbeat_before_first_collection(tmp_path, monkey
 
     assert sensor.main(["--sensor-id", "sensor-7", "--asset-id", "asset-7", "--channel", "Security", "--once"]) == 0
     assert order[:2] == ["heartbeat", "collect"]
+
+
+def test_default_state_path_uses_service_data_dir_without_user_profile(monkeypatch, tmp_path):
+    import sentinel.windows_sensor as sensor
+
+    monkeypatch.delenv("LOCALAPPDATA", raising=False)
+    monkeypatch.setenv("SENTINEL_RUNTIME_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(
+        sensor.Path,
+        "home",
+        classmethod(lambda _cls: (_ for _ in ()).throw(RuntimeError("home directory unavailable"))),
+    )
+    assert sensor.default_state_path("service-sensor") == tmp_path / "windows-sensor-service-sensor.json"
 
 
 def test_sensor_inventory_distinguishes_pending_online_stale_and_revoked(harness, monkeypatch):

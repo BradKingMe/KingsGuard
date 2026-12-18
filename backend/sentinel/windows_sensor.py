@@ -130,9 +130,17 @@ def exchange_pairing_token(client, api_url, token, sensor_id, asset_id):
 
 
 def default_state_path(sensor_id):
+    runtime_root = os.environ.get("SENTINEL_RUNTIME_DATA_DIR")
     local = os.environ.get("LOCALAPPDATA")
-    root = Path(local) if local else Path.home() / ".local" / "share"
-    return root / "KingsGuard" / f"windows-sensor-{sensor_id}.json"
+    if runtime_root:
+        root = Path(runtime_root)
+    elif local:
+        root = Path(local) / "KingsGuard"
+    elif os.name == "nt":
+        root = Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData")) / "KingsGuard"
+    else:
+        root = Path.home() / ".local" / "share" / "KingsGuard"
+    return root / f"windows-sensor-{sensor_id}.json"
 
 
 def default_credential_path(sensor_id):
@@ -773,16 +781,19 @@ def main(argv=None):
     if secret and pairing_token:
         parser.error("set only one of SENTINEL_SENSOR_SECRET or SENTINEL_SENSOR_ENROLLMENT_TOKEN")
     state_path = args.state_file or default_state_path(args.sensor_id)
-    credential_path = args.credential_file or default_credential_path(args.sensor_id)
+    credential_path = args.credential_file
     if pairing_token and os.name != "nt":
         parser.error("remote sensor pairing requires a Windows endpoint with DPAPI available")
     if not secret and not pairing_token:
+        credential_path = credential_path or default_credential_path(args.sensor_id)
         try:
             secret = load_sensor_credential(credential_path, args.sensor_id, args.asset_id)
         except FileNotFoundError:
             parser.error("set a one-time pairing token or configure this sensor credential first")
         except (OSError, RuntimeError, ValueError) as exc:
             parser.error(str(exc))
+    elif pairing_token:
+        credential_path = credential_path or default_credential_path(args.sensor_id)
     validate_configuration(
         args.api_url,
         args.sensor_id,
