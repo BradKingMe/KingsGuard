@@ -818,7 +818,7 @@ def main(argv=None):
     sources = [*args.channel, *(["Windows Firewall log"] if args.include_firewall_log else [])]
     print(f"KingsGuard sensor started for asset {args.asset_id}; sources: {', '.join(sources)}")
     failed_once = False
-    last_heartbeat = 0.0
+    last_heartbeat = None
     last_outbox_error = None
     stop_event = threading.Event()
     if args.stop_on_stdin_close:
@@ -828,6 +828,16 @@ def main(argv=None):
             cycle_ok = False
             heartbeat_attempted = False
             try:
+                if last_heartbeat is None or time.monotonic() - last_heartbeat >= 60:
+                    heartbeat_attempted = True
+                    last_heartbeat = time.monotonic()
+                    send_heartbeat(
+                        client,
+                        args.api_url,
+                        args.sensor_id,
+                        secret,
+                        outbox=heartbeat_outbox_status(spool, last_outbox_error),
+                    )
                 result = collect_once(
                     client,
                     args.api_url,
@@ -842,16 +852,6 @@ def main(argv=None):
                     spool,
                 )
                 last_outbox_error = None
-                if time.monotonic() - last_heartbeat >= 60:
-                    heartbeat_attempted = True
-                    send_heartbeat(
-                        client,
-                        args.api_url,
-                        args.sensor_id,
-                        secret,
-                        outbox=heartbeat_outbox_status(spool, last_outbox_error),
-                    )
-                    last_heartbeat = time.monotonic()
                 cycle_ok = True
                 for channel, summary in result["channels"].items():
                     cap = "; record page cap reached, more records may remain" if summary["truncated"] else ""
@@ -896,8 +896,11 @@ def main(argv=None):
                 elif isinstance(exc, TelemetrySpoolError):
                     last_outbox_error = exc
                 emit_service_status(spool, error=exc)
-                if not heartbeat_attempted and time.monotonic() - last_heartbeat >= 60:
+                if not heartbeat_attempted and (
+                    last_heartbeat is None or time.monotonic() - last_heartbeat >= 60
+                ):
                     heartbeat_attempted = True
+                    last_heartbeat = time.monotonic()
                     try:
                         send_heartbeat(
                             client,

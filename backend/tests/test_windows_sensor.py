@@ -626,6 +626,52 @@ def test_send_heartbeat_signs_only_bounded_outbox_counters():
     )
 
 
+def test_sensor_sends_initial_heartbeat_before_first_collection(tmp_path, monkeypatch):
+    import sentinel.windows_sensor as sensor
+
+    order = []
+
+    class Client:
+        def __init__(self, **_kwargs):
+            pass
+
+        @staticmethod
+        def close():
+            return None
+
+    class Spool:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+    monkeypatch.setenv("SENTINEL_SENSOR_SECRET", "s" * 40)
+    monkeypatch.delenv("SENTINEL_SENSOR_ENROLLMENT_TOKEN", raising=False)
+    monkeypatch.setattr(sensor.httpx, "Client", Client)
+    monkeypatch.setattr(sensor, "EncryptedEventSpool", Spool)
+    monkeypatch.setattr(sensor, "validate_configuration", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(sensor, "tls_context", lambda *_args, **_kwargs: object())
+    monkeypatch.setattr(sensor, "default_state_path", lambda _sensor_id: tmp_path / "state.json")
+    monkeypatch.setattr(sensor, "heartbeat_outbox_status", lambda *_args, **_kwargs: {})
+    monkeypatch.setattr(sensor, "send_heartbeat", lambda *_args, **_kwargs: order.append("heartbeat"))
+    monkeypatch.setattr(
+        sensor,
+        "collect_once",
+        lambda *_args, **_kwargs: order.append("collect")
+        or {
+            "channels": {},
+            "queued_events": 0,
+            "queued_bytes": 0,
+            "queued_batches": 0,
+            "sent": 0,
+            "delivery_error": None,
+        },
+    )
+    monkeypatch.setattr(sensor, "emit_service_status", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(sensor.time, "monotonic", lambda: 10.0)
+
+    assert sensor.main(["--sensor-id", "sensor-7", "--asset-id", "asset-7", "--channel", "Security", "--once"]) == 0
+    assert order[:2] == ["heartbeat", "collect"]
+
+
 def test_sensor_inventory_distinguishes_pending_online_stale_and_revoked(harness, monkeypatch):
     client, factory, _ = harness
     signin(client)
