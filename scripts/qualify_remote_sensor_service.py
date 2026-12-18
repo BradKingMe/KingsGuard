@@ -668,6 +668,12 @@ def _wait_heartbeat(gateway, count, status_path):
                     "TimeoutError", "TypeError", "ValueError", "pywintypes.error", "win32service.error",
                 }:
                     safe_health["stderr_exception_type"] = exception_type
+                source_file = raw_health.get("stderr_source_file")
+                if isinstance(source_file, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,80}\.py", source_file):
+                    safe_health["stderr_source_file"] = source_file
+                source_line = raw_health.get("stderr_source_line")
+                if isinstance(source_line, int) and not isinstance(source_line, bool) and 1 <= source_line <= 100_000:
+                    safe_health["stderr_source_line"] = source_line
                 send_error = raw_health.get("last_send_error")
                 if "last_send_error" in raw_health and (
                     send_error is None

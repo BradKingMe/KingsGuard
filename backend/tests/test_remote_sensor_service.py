@@ -352,11 +352,21 @@ def test_collector_output_keeps_only_allowlisted_health_codes():
 
 
 def test_collector_stderr_is_reduced_to_a_safe_category():
-    process = SimpleNamespace(stderr=io.StringIO("RuntimeError: private-path and private detail\n"))
+    process = SimpleNamespace(
+        stderr=io.StringIO(
+            '  File "C:\\private\\path\\windows_sensor.py", line 812, in main\n'
+            "RuntimeError: private-path and private detail\n"
+        )
+    )
     health = {}
     lock = service.threading.Lock()
     service._watch_collector_stderr(process, health, lock)
-    assert health == {"stderr_category": "python_exception", "stderr_exception_type": "RuntimeError"}
+    assert health == {
+        "stderr_category": "python_exception",
+        "stderr_exception_type": "RuntimeError",
+        "stderr_source_file": "windows_sensor.py",
+        "stderr_source_line": 812,
+    }
     assert "private-path" not in json.dumps(health)
     assert "private detail" not in json.dumps(health)
 

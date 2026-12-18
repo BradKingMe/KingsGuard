@@ -497,6 +497,12 @@ def _watch_collector_stderr(process, health, health_lock):
             health["stderr_category"] = category
             if exception_match and exception_match.group(1) in COLLECTOR_EXCEPTION_TYPES:
                 health["stderr_exception_type"] = exception_match.group(1)
+            frame_match = re.search(
+                r'File "[^"\r\n]*[\\/]([A-Za-z0-9_.-]{1,80}\.py)", line ([0-9]{1,6})', line
+            )
+            if frame_match:
+                health["stderr_source_file"] = frame_match.group(1)
+                health["stderr_source_line"] = int(frame_match.group(2))
 
 
 def _sanitize_collector_health(value):
@@ -523,6 +529,12 @@ def _sanitize_collector_health(value):
     exception_type = value.get("stderr_exception_type")
     if isinstance(exception_type, str) and exception_type in COLLECTOR_EXCEPTION_TYPES:
         health["stderr_exception_type"] = exception_type
+    source_file = value.get("stderr_source_file")
+    if isinstance(source_file, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,80}\.py", source_file):
+        health["stderr_source_file"] = source_file
+    source_line = value.get("stderr_source_line")
+    if isinstance(source_line, int) and not isinstance(source_line, bool) and 1 <= source_line <= 100_000:
+        health["stderr_source_line"] = source_line
     process_alive = value.get("process_alive")
     if isinstance(process_alive, bool):
         health["process_alive"] = process_alive
