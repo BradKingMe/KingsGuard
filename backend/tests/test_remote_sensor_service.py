@@ -1,7 +1,9 @@
 import base64
 import json
 import os
+import runpy
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -11,6 +13,34 @@ from sentinel import remote_sensor_service as service
 SECRET = "paired-remote-sensor-key-for-tests-012345"
 TOKEN = "t" * 43
 PROTECTED = base64.b64encode(b"machine protected data" * 3).decode("ascii")
+
+
+def test_lifecycle_heartbeat_timeout_reports_only_safe_collector_status(tmp_path):
+    repository_root = Path(__file__).resolve().parents[2]
+    qualifier = runpy.run_path(str(repository_root / "scripts" / "qualify_remote_sensor_service.py"))
+    status_path = tmp_path / "status.json"
+    status_path.write_text(
+        json.dumps(
+            {
+                "collector_status": "restarting",
+                "error": "collector_exited",
+                "sensor_secret": "must never appear in diagnostics",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    class Gateway:
+        @staticmethod
+        def wait_for_heartbeats(_count):
+            raise RuntimeError("heartbeat timeout")
+
+    with pytest.raises(RuntimeError) as error:
+        qualifier["_wait_heartbeat"](Gateway(), 1, status_path)
+
+    assert "collector_status" in str(error.value)
+    assert "collector_exited" in str(error.value)
+    assert "must never appear" not in str(error.value)
 
 
 def config(**changes):

@@ -295,6 +295,7 @@ def _archive_self_test(scratch: Path):
 
 def run_gateway_self_test():
     import httpx
+
     from sentinel.windows_sensor import sensor_headers
 
     with tempfile.TemporaryDirectory(prefix="kg-remote-lifecycle-gateway-") as directory:
@@ -615,8 +616,20 @@ def _read_registry_service_command():
         return winreg.QueryValueEx(key, "ImagePath")[0]
 
 
-def _wait_heartbeat(gateway, count):
-    gateway.wait_for_heartbeats(count)
+def _wait_heartbeat(gateway, count, status_path):
+    try:
+        gateway.wait_for_heartbeats(count)
+    except RuntimeError as exc:
+        status_detail = "unavailable"
+        try:
+            status = json.loads(Path(status_path).read_text(encoding="utf-8"))
+            status_detail = json.dumps(
+                {key: status.get(key) for key in ("collector_status", "error")},
+                separators=(",", ":"),
+            )
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            pass
+        raise RuntimeError(f"{exc}; collector status: {status_detail}") from None
 
 
 def run_lifecycle(package_path: Path):
@@ -665,7 +678,7 @@ def run_lifecycle(package_path: Path):
             status = _wait_collector_status(status_path, "running")
             if status.get("sensor_id") != SENSOR_ID or status.get("asset_id") != ASSET_ID:
                 raise RuntimeError("Remote service status is not restricted to the paired test asset")
-            gateway.wait_for_heartbeats(1)
+            _wait_heartbeat(gateway, 1, status_path)
             raw_config = config_path.read_text(encoding="utf-8")
             if gateway.sensor_secret in raw_config or gateway.enrollment_token in raw_config:
                 raise RuntimeError("Remote sensor config contains a plaintext test credential")
@@ -675,7 +688,7 @@ def run_lifecycle(package_path: Path):
             heartbeat_count = gateway.heartbeats
             _start_service()
             _wait_collector_status(status_path, "running")
-            _wait_heartbeat(gateway, heartbeat_count + 1)
+            _wait_heartbeat(gateway, heartbeat_count + 1, status_path)
 
             update_env = workflow_env.copy()
             _run_checked(
@@ -699,7 +712,7 @@ def run_lifecycle(package_path: Path):
             updated_config = json.loads(config_path.read_text(encoding="utf-8"))
             if updated_config.get("generation") != 1 or updated_config.get("asset_id") != ASSET_ID:
                 raise RuntimeError("Package update changed the authorized sensor scope or generation")
-            gateway.wait_for_heartbeats(gateway.heartbeats + 1)
+            _wait_heartbeat(gateway, gateway.heartbeats + 1, status_path)
 
             _run_checked(
                 [
@@ -733,7 +746,7 @@ def run_lifecycle(package_path: Path):
             )
             _wait_service_state(_service_running_constant())
             _wait_collector_status(status_path, "running")
-            gateway.wait_for_heartbeats(gateway.heartbeats + 1)
+            _wait_heartbeat(gateway, gateway.heartbeats + 1, status_path)
 
             _run_checked(
                 [
