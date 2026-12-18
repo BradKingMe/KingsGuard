@@ -781,13 +781,14 @@ def install_service(config_path=None, status_path=None):
 def uninstall_service():
     if os.name != "nt":
         return
-    import win32con
-    import win32service
 
     stage = "open_scm"
     manager = None
     service = None
     try:
+        import win32con
+        import win32service
+
         manager = win32service.OpenSCManager(None, None, win32service.SC_MANAGER_CONNECT)
         stage = "open_service"
         try:

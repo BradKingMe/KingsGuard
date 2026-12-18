@@ -7,6 +7,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const read = relative => fs.readFileSync(path.join(root, relative), 'utf8')
 const workflow = read('.github/workflows/windows-remote-sensor-lifecycle.yml')
 const powershellRunner = read('scripts/test_remote_sensor_lifecycle.ps1')
+const uninstaller = read('scripts/Uninstall-KingsGuardSensor.ps1')
 const qualifier = read('scripts/qualify_remote_sensor_service.py')
 const remoteService = read('backend/sentinel/remote_sensor_service.py')
 const packageDocs = read('REMOTE_SENSOR_PACKAGE.md')
@@ -58,6 +59,11 @@ requireText(powershellRunner, [
   '$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)',
   'KG_REMOTE_SENSOR_LIFECYCLE_PARSE_OK',
 ], 'PowerShell lifecycle runner')
+requireText(uninstaller, [
+  '$agentOutput = @(& $sourceAgent @agentArguments 2>&1)',
+  '$safeDiagnosticPattern =',
+  'sensor_uninstall_',
+], 'Remote sensor uninstaller diagnostics')
 if (/--token(?:\s|['"])/i.test(powershellRunner)) {
   problems.push('The lifecycle runner must not pass a pairing token as a command-line argument.')
 }

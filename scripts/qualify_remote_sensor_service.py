@@ -545,7 +545,7 @@ def _run_checked(command, *, env=None, timeout=90, label):
     if result.returncode:
         output = f"{result.stdout or ''}\n{result.stderr or ''}"
         safe_diagnostic = re.search(
-            r"sensor_uninstall_(?:open_scm|open_service|stop_service|delete_service)_(?:winerror_\d{1,5}|stop_timeout|operation_failed)",
+            r"sensor_uninstall_(?:(?:open_scm|open_service|stop_service|delete_service)_(?:winerror_\d{1,5}|stop_timeout|operation_failed)|failed_[A-Za-z][A-Za-z0-9]{0,63})",
             output,
         )
         suffix = f" ({safe_diagnostic.group(0)})" if safe_diagnostic else ""

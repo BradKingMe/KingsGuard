@@ -14,8 +14,21 @@ if ($PurgeLocalData) {
 
 $agentArguments = @('--remote-sensor-service', '--uninstall')
 if ($PurgeLocalData) { $agentArguments += '--purge-local-data' }
-& $sourceAgent @agentArguments
-if ($LASTEXITCODE -ne 0) { throw "The KingsGuard sensor removal exited with code $LASTEXITCODE." }
+$agentOutput = @(& $sourceAgent @agentArguments 2>&1)
+$agentExitCode = $LASTEXITCODE
+if ($agentExitCode -ne 0) {
+    $safeDiagnosticPattern = 'sensor_uninstall_(?:(?:open_scm|open_service|stop_service|delete_service)_(?:winerror_\d{1,5}|stop_timeout|operation_failed)|failed_[A-Za-z][A-Za-z0-9]{0,63})'
+    $safeDiagnostic = $null
+    foreach ($outputLine in $agentOutput) {
+        $match = [regex]::Match([string]$outputLine, $safeDiagnosticPattern)
+        if ($match.Success) {
+            $safeDiagnostic = $match.Value
+            break
+        }
+    }
+    $diagnosticSuffix = if ($safeDiagnostic) { " ($safeDiagnostic)" } else { '' }
+    throw "The KingsGuard sensor removal exited with code $agentExitCode$diagnosticSuffix."
+}
 
 $programFiles = [Environment]::GetFolderPath('ProgramFiles')
 $installRoot = [IO.Path]::GetFullPath((Join-Path $programFiles 'KingsGuard\RemoteSensor'))
