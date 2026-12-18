@@ -17,7 +17,7 @@ if ($PurgeLocalData) { $agentArguments += '--purge-local-data' }
 $agentOutput = @(& $sourceAgent @agentArguments 2>&1)
 $agentExitCode = $LASTEXITCODE
 if ($agentExitCode -ne 0) {
-    $safeDiagnosticPattern = 'sensor_uninstall_(?:(?:open_scm|open_service|stop_service|delete_service)_(?:winerror_\d{1,5}|stop_timeout|operation_failed)|failed_[A-Za-z][A-Za-z0-9]{0,63})'
+    $safeDiagnosticPattern = 'sensor_uninstall_(?:(?:open_scm|open_service|stop_service|delete_service)_(?:winerror_\d{1,5}|stop_timeout|operation_failed)|payload_(?:validate_root|inspect_install_tree|remove_install_tree)_[A-Za-z][A-Za-z0-9]{0,63}|failed_[A-Za-z][A-Za-z0-9]{0,63})'
     $safeDiagnostic = $null
     foreach ($outputLine in $agentOutput) {
         $match = [regex]::Match([string]$outputLine, $safeDiagnosticPattern)
@@ -32,18 +32,38 @@ if ($agentExitCode -ne 0) {
 Write-Output 'KG_SENSOR_UNINSTALL_SERVICE_REMOVED'
 
 $programFiles = [Environment]::GetFolderPath('ProgramFiles')
-$installRoot = [IO.Path]::GetFullPath((Join-Path $programFiles 'KingsGuard\RemoteSensor'))
-$programFilesRoot = [IO.Path]::GetFullPath($programFiles).TrimEnd('\') + '\'
-if (-not $installRoot.StartsWith($programFilesRoot, [StringComparison]::OrdinalIgnoreCase)) {
-    throw 'Resolved KingsGuard sensor removal path is outside Program Files.'
-}
-if (Test-Path -LiteralPath $installRoot) {
-    $item = Get-Item -LiteralPath $installRoot -Force
-    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Refusing to remove a reparse-point installation directory.' }
-    Get-ChildItem -LiteralPath $installRoot -Force -Recurse | ForEach-Object {
-        if ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Refusing to remove an installation containing a reparse point.' }
+$cleanupStage = 'validate_root'
+try {
+    $installRoot = [IO.Path]::GetFullPath((Join-Path $programFiles 'KingsGuard\RemoteSensor'))
+    $programFilesRoot = [IO.Path]::GetFullPath($programFiles).TrimEnd('\') + '\'
+    if (-not $installRoot.StartsWith($programFilesRoot, [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Resolved KingsGuard sensor removal path is outside Program Files.'
     }
-    Remove-Item -LiteralPath $installRoot -Recurse -Force
+    $cleanupStage = 'inspect_install_tree'
+    if (Test-Path -LiteralPath $installRoot) {
+        $item = Get-Item -LiteralPath $installRoot -Force
+        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Refusing to remove a reparse-point installation directory.' }
+        Get-ChildItem -LiteralPath $installRoot -Force -Recurse | ForEach-Object {
+            if ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Refusing to remove an installation containing a reparse point.' }
+        }
+        $cleanupStage = 'remove_install_tree'
+        $attempt = 0
+        while ($true) {
+            if (-not (Test-Path -LiteralPath $installRoot)) { break }
+            try {
+                Remove-Item -LiteralPath $installRoot -Recurse -Force -ErrorAction Stop
+                break
+            } catch {
+                $attempt += 1
+                if ($attempt -ge 5) { throw }
+                Start-Sleep -Milliseconds 500
+            }
+        }
+    }
+} catch {
+    $failureType = $_.Exception.GetType().Name
+    if ($failureType -notmatch '^[A-Za-z][A-Za-z0-9]{0,63}$') { $failureType = 'UnknownError' }
+    throw "sensor_uninstall_payload_${cleanupStage}_${failureType}"
 }
 Write-Output 'KG_SENSOR_UNINSTALL_FILES_REMOVED'
 if ($PurgeLocalData) {

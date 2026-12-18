@@ -72,6 +72,22 @@ def test_lifecycle_command_failure_keeps_only_allowlisted_uninstall_diagnostic(m
     assert "private runner path" not in str(exc.value)
 
 
+def test_lifecycle_command_failure_includes_safe_payload_cleanup_category(monkeypatch):
+    repository_root = Path(__file__).resolve().parents[2]
+    qualifier = runpy.run_path(str(repository_root / "scripts" / "qualify_remote_sensor_service.py"))
+    result = SimpleNamespace(
+        returncode=1,
+        stdout="",
+        stderr="sensor_uninstall_payload_remove_install_tree_UnauthorizedAccessException",
+    )
+    monkeypatch.setattr(subprocess, "run", lambda *_args, **_kwargs: result)
+
+    with pytest.raises(RuntimeError, match="sensor_uninstall_payload_remove_install_tree_UnauthorizedAccessException") as exc:
+        qualifier["_run_checked"](["test"], label="Uninstall diagnostic test")
+
+    assert "runner" not in str(exc.value)
+
+
 def test_win32_error_code_reads_numeric_code_without_message():
     error = SimpleNamespace(args=(1072, "OpenService", "private operating system message"))
 
