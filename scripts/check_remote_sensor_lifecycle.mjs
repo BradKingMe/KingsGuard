@@ -8,6 +8,7 @@ const read = relative => fs.readFileSync(path.join(root, relative), 'utf8')
 const workflow = read('.github/workflows/windows-remote-sensor-lifecycle.yml')
 const powershellRunner = read('scripts/test_remote_sensor_lifecycle.ps1')
 const qualifier = read('scripts/qualify_remote_sensor_service.py')
+const remoteService = read('backend/sentinel/remote_sensor_service.py')
 const packageDocs = read('REMOTE_SENSOR_PACKAGE.md')
 const deploymentDocs = read('DEPLOYMENT.md')
 const roadmapDocs = read('ROADMAP.md')
@@ -75,6 +76,13 @@ requireText(qualifier, [
   'KG_REMOTE_SENSOR_GATEWAY_OK',
   'KG_REMOTE_SENSOR_LIFECYCLE_OK',
 ], 'Remote sensor lifecycle qualifier')
+requireText(remoteService, [
+  'ReportServiceStatus(win32service.SERVICE_STOP_PENDING)',
+  'self.stop_event.set()',
+], 'Remote Windows service shutdown')
+if (/ReportServiceStatus\(1\)/.test(remoteService)) {
+  problems.push('The remote Windows service must not report stopped before collector cleanup completes.')
+}
 if (/print\([^)]*(event|telemetry|sensor_secret|enrollment_token)/i.test(qualifier)) {
   problems.push('The loopback test gateway must not print telemetry or credential material.')
 }

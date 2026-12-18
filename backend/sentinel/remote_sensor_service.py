@@ -820,6 +820,7 @@ def run_as_windows_service(config_path, status_path):
         raise RuntimeError("Remote Windows sensor service is available only on Windows")
     try:
         import servicemanager
+        import win32service
         import win32serviceutil
     except ImportError as exc:
         raise RuntimeError("The remote Windows service runtime is missing its pywin32 components") from exc
@@ -834,7 +835,7 @@ def run_as_windows_service(config_path, status_path):
             self.stop_event = threading.Event()
 
         def SvcStop(self):
-            self.ReportServiceStatus(1)
+            self.ReportServiceStatus(win32service.SERVICE_STOP_PENDING)
             self.stop_event.set()
 
         def SvcDoRun(self):
