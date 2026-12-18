@@ -773,9 +773,12 @@ def uninstall_service():
         return
     import win32service
 
-    manager = win32service.OpenSCManager(None, None, win32service.SC_MANAGER_CONNECT)
+    stage = "open_scm"
+    manager = None
     service = None
     try:
+        manager = win32service.OpenSCManager(None, None, win32service.SC_MANAGER_CONNECT)
+        stage = "open_service"
         try:
             service = win32service.OpenService(
                 manager,
@@ -786,12 +789,24 @@ def uninstall_service():
             if getattr(exc, "winerror", None) == 1060:
                 return
             raise
+        stage = "stop_service"
         _stop_and_wait(win32service, service)
+        stage = "delete_service"
         win32service.DeleteService(service)
+    except Exception as exc:
+        winerror = getattr(exc, "winerror", None)
+        if type(winerror) is int and 0 <= winerror <= 65535:
+            reason = f"winerror_{winerror}"
+        elif isinstance(exc, RuntimeError) and str(exc) == "KingsGuard remote sensor service did not stop in time":
+            reason = "stop_timeout"
+        else:
+            reason = "operation_failed"
+        raise RuntimeError(f"sensor_uninstall_{stage}_{reason}") from None
     finally:
         if service:
             win32service.CloseServiceHandle(service)
-        win32service.CloseServiceHandle(manager)
+        if manager:
+            win32service.CloseServiceHandle(manager)
 
 
 def purge_local_data():
@@ -942,7 +957,13 @@ def main(argv=None):
             if args.purge_local_data:
                 purge_local_data()
         except Exception as exc:
-            parser.error(f"Remote sensor service removal failed: {type(exc).__name__}")
+            diagnostic = str(exc)
+            if not re.fullmatch(
+                r"sensor_uninstall_(?:open_scm|open_service|stop_service|delete_service)_(?:winerror_\d{1,5}|stop_timeout|operation_failed)",
+                diagnostic,
+            ):
+                diagnostic = f"sensor_uninstall_failed_{type(exc).__name__}"
+            parser.error(f"Remote sensor service removal failed: {diagnostic}")
         print("KG_REMOTE_SENSOR_SERVICE_REMOVED")
     elif args.validate_config:
         if read_config(config_path) is None:

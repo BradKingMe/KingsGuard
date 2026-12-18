@@ -3,6 +3,7 @@ import io
 import json
 import os
 import runpy
+import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -53,6 +54,22 @@ def test_lifecycle_heartbeat_timeout_reports_only_safe_collector_status(tmp_path
     assert '"process_alive":true' in str(error.value)
     assert "must never appear" not in str(error.value)
     assert "private_detail" not in str(error.value)
+
+
+def test_lifecycle_command_failure_keeps_only_allowlisted_uninstall_diagnostic(monkeypatch):
+    repository_root = Path(__file__).resolve().parents[2]
+    qualifier = runpy.run_path(str(repository_root / "scripts" / "qualify_remote_sensor_service.py"))
+    result = SimpleNamespace(
+        returncode=1,
+        stdout="private runner path should not be copied to diagnostics",
+        stderr="sensor_uninstall_delete_service_winerror_1072",
+    )
+    monkeypatch.setattr(subprocess, "run", lambda *_args, **_kwargs: result)
+
+    with pytest.raises(RuntimeError, match="sensor_uninstall_delete_service_winerror_1072") as exc:
+        qualifier["_run_checked"](["test"], label="Uninstall diagnostic test")
+
+    assert "private runner path" not in str(exc.value)
 
 
 def config(**changes):
@@ -495,6 +512,21 @@ def test_uninstall_remote_service_stops_before_delete(monkeypatch):
     assert next(i for i, call in enumerate(calls) if call[0] == "control") < next(
         i for i, call in enumerate(calls) if call[0] == "delete"
     )
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows Service Control Manager is Windows-specific")
+def test_uninstall_remote_service_reports_safe_delete_error_code(monkeypatch):
+    api, _calls, _manager, _handle = _fake_scm(monkeypatch)
+
+    def fail_delete(*_args):
+        raise api.error(1072)
+
+    api.DeleteService = fail_delete
+    with pytest.raises(RuntimeError, match="sensor_uninstall_delete_service_winerror_1072") as exc:
+        service.uninstall_service()
+
+    assert "1072" in str(exc.value)
+    assert "specified service" not in str(exc.value)
 
 
 def test_purge_is_fixed_to_programdata_and_rejects_reparse_points(monkeypatch, tmp_path):

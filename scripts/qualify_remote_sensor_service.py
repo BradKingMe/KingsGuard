@@ -543,7 +543,13 @@ def _run_checked(command, *, env=None, timeout=90, label):
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError(f"{label} exceeded its {timeout}-second limit") from exc
     if result.returncode:
-        raise RuntimeError(f"{label} failed with exit code {result.returncode}")
+        output = f"{result.stdout or ''}\n{result.stderr or ''}"
+        safe_diagnostic = re.search(
+            r"sensor_uninstall_(?:open_scm|open_service|stop_service|delete_service)_(?:winerror_\d{1,5}|stop_timeout|operation_failed)",
+            output,
+        )
+        suffix = f" ({safe_diagnostic.group(0)})" if safe_diagnostic else ""
+        raise RuntimeError(f"{label} failed with exit code {result.returncode}{suffix}")
     return result
 
 
