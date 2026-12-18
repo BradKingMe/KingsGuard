@@ -781,6 +781,7 @@ def install_service(config_path=None, status_path=None):
 def uninstall_service():
     if os.name != "nt":
         return
+    import win32con
     import win32service
 
     stage = "open_scm"
@@ -793,7 +794,7 @@ def uninstall_service():
             service = win32service.OpenService(
                 manager,
                 SERVICE_NAME,
-                win32service.SERVICE_STOP | win32service.DELETE | win32service.SERVICE_QUERY_STATUS,
+                win32service.SERVICE_STOP | win32con.DELETE | win32service.SERVICE_QUERY_STATUS,
             )
         except win32service.error as exc:
             if getattr(exc, "winerror", None) == 1060:

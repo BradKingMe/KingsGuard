@@ -464,7 +464,6 @@ def _fake_scm(monkeypatch, **overrides):
         SERVICE_CONFIG_FAILURE_ACTIONS=9,
         SC_ACTION_RESTART=10,
         SERVICE_STOP=11,
-        DELETE=12,
         SERVICE_QUERY_STATUS=13,
         SERVICE_STOPPED=14,
         SERVICE_RUNNING=15,
@@ -484,6 +483,7 @@ def _fake_scm(monkeypatch, **overrides):
     for name, handler in overrides.items():
         setattr(api, name, handler)
     monkeypatch.setitem(sys.modules, "win32service", api)
+    monkeypatch.setitem(sys.modules, "win32con", SimpleNamespace(DELETE=12))
     return api, calls, manager, service_handle
 
 
@@ -519,6 +519,8 @@ def test_uninstall_remote_service_stops_before_delete(monkeypatch):
     assert next(i for i, call in enumerate(calls) if call[0] == "control") < next(
         i for i, call in enumerate(calls) if call[0] == "delete"
     )
+    open_call = next(args for kind, args in calls if kind == "open")
+    assert open_call[2] == api.SERVICE_STOP | 12 | api.SERVICE_QUERY_STATUS
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows Service Control Manager is Windows-specific")
