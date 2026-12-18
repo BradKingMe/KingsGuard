@@ -313,7 +313,7 @@ def test_start_collector_uses_no_shell_and_never_places_key_in_arguments(monkeyp
     assert captured["shell"] is False
     assert captured["stdin"] == service.subprocess.PIPE
     assert captured["stdout"] == service.subprocess.PIPE
-    assert captured["stderr"] == service.subprocess.DEVNULL
+    assert captured["stderr"] == service.subprocess.PIPE
     assert captured["text"] is True
     assert captured["env"]["SENTINEL_SENSOR_SERVICE_STATUS"] == "1"
     assert SECRET not in captured["args"]
@@ -349,6 +349,15 @@ def test_collector_output_keeps_only_allowlisted_health_codes():
         "outbox_error": None,
     }
     assert "private telemetry" not in json.dumps(health)
+
+
+def test_collector_stderr_is_reduced_to_a_safe_category():
+    process = SimpleNamespace(stderr=io.StringIO("Failed to load Python DLL at private-path\n"))
+    health = {}
+    lock = service.threading.Lock()
+    service._watch_collector_stderr(process, health, lock)
+    assert health == {"stderr_category": "runtime_loader"}
+    assert "private-path" not in json.dumps(health)
 
 
 def test_service_worker_stops_child_and_status_contains_no_secret(monkeypatch, tmp_path):

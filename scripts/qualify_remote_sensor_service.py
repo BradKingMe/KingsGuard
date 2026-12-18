@@ -654,6 +654,12 @@ def _wait_heartbeat(gateway, count, status_path):
                 exit_code = raw_health.get("process_exit_code")
                 if isinstance(exit_code, int) and not isinstance(exit_code, bool) and -(2**31) <= exit_code <= 2**32 - 1:
                     safe_health["process_exit_code"] = exit_code
+                stderr_category = raw_health.get("stderr_category")
+                if isinstance(stderr_category, str) and stderr_category in {
+                    "runtime_loader", "missing_module", "access_denied", "tls_error", "argument_error",
+                    "python_exception", "stderr_output",
+                }:
+                    safe_health["stderr_category"] = stderr_category
                 send_error = raw_health.get("last_send_error")
                 if "last_send_error" in raw_health and (
                     send_error is None

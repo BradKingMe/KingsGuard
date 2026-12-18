@@ -37,6 +37,9 @@ COLLECTOR_OUTBOX_ERRORS = {"spool_full", "spool_corrupt", "spool_error"}
 COLLECTOR_PHASES = {
     "process_started", "entrypoint", "initializing", "heartbeat_pending", "collecting", "retry_wait", "running"
 }
+COLLECTOR_STDERR_CATEGORIES = {
+    "runtime_loader", "missing_module", "access_denied", "tls_error", "argument_error", "python_exception", "stderr_output"
+}
 
 
 class RemoteSensorConfig(BaseModel):
@@ -382,7 +385,7 @@ def start_collector(config, state_dir, secret, executable=None):
         env=_collector_environment(secret),
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
         text=True,
         encoding="utf-8",
         errors="replace",
@@ -399,8 +402,15 @@ def start_collector(config, state_dir, secret, executable=None):
         daemon=True,
         name="kg-remote-sensor-output",
     )
+    error_thread = threading.Thread(
+        target=_watch_collector_stderr,
+        args=(process, health, health_lock),
+        daemon=True,
+        name="kg-remote-sensor-errors",
+    )
     output_thread.start()
-    process._kg_collector_health = (health, health_lock, output_thread)
+    error_thread.start()
+    process._kg_collector_health = (health, health_lock, output_thread, error_thread)
     return process
 
 
@@ -446,6 +456,38 @@ def _watch_collector_output(process, health, health_lock):
                 health["outbox_error"] = outbox_error
 
 
+def _watch_collector_stderr(process, health, health_lock):
+    """Reduce stderr to a small error category without retaining the text."""
+    stream = getattr(process, "stderr", None)
+    if stream is None:
+        return
+    while True:
+        line = stream.readline(4097)
+        if not line:
+            return
+        if len(line) > 4096:
+            while line and not line.endswith("\n"):
+                line = stream.readline(4097)
+            line = "diagnostic line exceeded the size limit"
+        folded = line.casefold()
+        if any(marker in folded for marker in ("python dll", "failed to load", "bootloader", "pyi_rth")):
+            category = "runtime_loader"
+        elif "no module named" in folded or "modulenotfounderror" in folded:
+            category = "missing_module"
+        elif "access is denied" in folded or "permissionerror" in folded:
+            category = "access_denied"
+        elif "sslerror" in folded or "tls" in folded or "certificate verify failed" in folded:
+            category = "tls_error"
+        elif "usage:" in folded or "unrecognized arguments" in folded:
+            category = "argument_error"
+        elif "traceback" in folded or "exception" in folded:
+            category = "python_exception"
+        else:
+            category = "stderr_output"
+        with health_lock:
+            health["stderr_category"] = category
+
+
 def _sanitize_collector_health(value):
     if not isinstance(value, dict):
         return {}
@@ -464,6 +506,9 @@ def _sanitize_collector_health(value):
     if outbox_error is None or isinstance(outbox_error, str) and outbox_error in COLLECTOR_OUTBOX_ERRORS:
         if "outbox_error" in value:
             health["outbox_error"] = outbox_error
+    stderr_category = value.get("stderr_category")
+    if isinstance(stderr_category, str) and stderr_category in COLLECTOR_STDERR_CATEGORIES:
+        health["stderr_category"] = stderr_category
     process_alive = value.get("process_alive")
     if isinstance(process_alive, bool):
         health["process_alive"] = process_alive
@@ -476,8 +521,8 @@ def _sanitize_collector_health(value):
 def collector_health(process):
     """Return a copy of the collector's allowlisted health fields."""
     state = getattr(process, "_kg_collector_health", None)
-    if isinstance(state, tuple) and len(state) == 3:
-        health, health_lock, _output_thread = state
+    if isinstance(state, tuple) and len(state) == 4:
+        health, health_lock, _output_thread, _error_thread = state
         with health_lock:
             snapshot = dict(health)
     else:
@@ -550,6 +595,7 @@ def run_service_worker(config_path, status_path, stop_event, *, poll_seconds=POL
         write_status(status_path, collector_status="failed", config=config, error="credential_unavailable")
         return
     process = None
+    last_health = {}
     started_at = None
     next_start = 0.0
     state = "starting"
@@ -558,6 +604,7 @@ def run_service_worker(config_path, status_path, stop_event, *, poll_seconds=POL
         while not stop_event.is_set():
             try:
                 if process is not None and process.poll() is not None:
+                    last_health = collector_health(process)
                     stop_collector(process, timeout=0)
                     process = None
                     state = "restarting"
@@ -565,6 +612,7 @@ def run_service_worker(config_path, status_path, stop_event, *, poll_seconds=POL
                     next_start = time.monotonic() + COLLECTOR_RESTART_SECONDS
                 if process is None and time.monotonic() >= next_start:
                     process = start_collector(config, state_dir, secret, executable)
+                    last_health = collector_health(process)
                     started_at = datetime.now(timezone.utc).isoformat()
                     state = "running"
                     error = None
@@ -574,7 +622,7 @@ def run_service_worker(config_path, status_path, stop_event, *, poll_seconds=POL
                     config=config,
                     error=error,
                     started_at=started_at,
-                    health=collector_health(process),
+                    health=collector_health(process) if process is not None else last_health,
                 )
             except (OSError, RuntimeError, ValueError):
                 if process is not None:
@@ -592,7 +640,7 @@ def run_service_worker(config_path, status_path, stop_event, *, poll_seconds=POL
             collector_status="stopped",
             config=config,
             started_at=started_at,
-            health=collector_health(process),
+            health=collector_health(process) if process is not None else last_health,
         )
 
 
