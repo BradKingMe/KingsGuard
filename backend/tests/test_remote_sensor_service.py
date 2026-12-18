@@ -72,6 +72,13 @@ def test_lifecycle_command_failure_keeps_only_allowlisted_uninstall_diagnostic(m
     assert "private runner path" not in str(exc.value)
 
 
+def test_win32_error_code_reads_numeric_code_without_message():
+    error = SimpleNamespace(args=(1072, "OpenService", "private operating system message"))
+
+    assert service._win32_error_code(error) == 1072
+    assert "private operating system message" not in str(service._win32_error_code(error))
+
+
 def config(**changes):
     values = {
         "version": 1,

@@ -695,6 +695,16 @@ def _stop_and_wait(win32service, service, timeout=15):
     raise RuntimeError("KingsGuard remote sensor service did not stop in time")
 
 
+def _win32_error_code(exc):
+    code = getattr(exc, "winerror", None)
+    if type(code) is int and 0 <= code <= 65535:
+        return code
+    args = getattr(exc, "args", ())
+    if args and type(args[0]) is int and 0 <= args[0] <= 65535:
+        return args[0]
+    return None
+
+
 def install_service(config_path=None, status_path=None):
     if os.name != "nt":
         raise RuntimeError("Remote Windows sensor service is available only on Windows")
@@ -794,8 +804,8 @@ def uninstall_service():
         stage = "delete_service"
         win32service.DeleteService(service)
     except Exception as exc:
-        winerror = getattr(exc, "winerror", None)
-        if type(winerror) is int and 0 <= winerror <= 65535:
+        winerror = _win32_error_code(exc)
+        if winerror is not None:
             reason = f"winerror_{winerror}"
         elif isinstance(exc, RuntimeError) and str(exc) == "KingsGuard remote sensor service did not stop in time":
             reason = "stop_timeout"
