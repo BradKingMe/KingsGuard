@@ -634,8 +634,44 @@ def _wait_heartbeat(gateway, count, status_path):
         status_detail = "unavailable"
         try:
             status = json.loads(Path(status_path).read_text(encoding="utf-8"))
+            raw_health = status.get("collector_health")
+            safe_health = {}
+            if isinstance(raw_health, dict):
+                health_status = raw_health.get("status")
+                if isinstance(health_status, str) and health_status in {
+                    "starting", "running", "stopping", "stopped", "failed"
+                }:
+                    safe_health["status"] = health_status
+                send_error = raw_health.get("last_send_error")
+                if "last_send_error" in raw_health and (
+                    send_error is None
+                    or isinstance(send_error, str)
+                    and re.fullmatch(r"[a-z0-9_]{1,80}", send_error)
+                ):
+                    safe_health["last_send_error"] = send_error
+                outbox_error = raw_health.get("outbox_error")
+                if "outbox_error" in raw_health and (
+                    outbox_error is None
+                    or isinstance(outbox_error, str)
+                    and outbox_error in {"spool_full", "spool_corrupt", "spool_error"}
+                ):
+                    safe_health["outbox_error"] = outbox_error
+            collector_status = status.get("collector_status")
+            if not isinstance(collector_status, str) or collector_status not in {
+                "starting", "running", "restarting", "stopped", "failed"
+            }:
+                collector_status = None
+            collector_error = status.get("error")
+            if not isinstance(collector_error, str) or collector_error not in {
+                "config_invalid", "credential_unavailable", "collector_start_failed", "collector_exited"
+            }:
+                collector_error = None
             status_detail = json.dumps(
-                {key: status.get(key) for key in ("collector_status", "error")},
+                {
+                    "collector_status": collector_status,
+                    "error": collector_error,
+                    "collector_health": safe_health,
+                },
                 separators=(",", ":"),
             )
         except (OSError, UnicodeError, json.JSONDecodeError):

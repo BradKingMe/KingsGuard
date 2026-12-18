@@ -1,4 +1,5 @@
 import base64
+import io
 import json
 import os
 import runpy
@@ -24,6 +25,11 @@ def test_lifecycle_heartbeat_timeout_reports_only_safe_collector_status(tmp_path
             {
                 "collector_status": "restarting",
                 "error": "collector_exited",
+                "collector_health": {
+                    "status": "running",
+                    "last_send_error": "sslerror",
+                    "private_detail": "must never appear in diagnostics",
+                },
                 "sensor_secret": "must never appear in diagnostics",
             }
         ),
@@ -40,7 +46,9 @@ def test_lifecycle_heartbeat_timeout_reports_only_safe_collector_status(tmp_path
 
     assert "collector_status" in str(error.value)
     assert "collector_exited" in str(error.value)
+    assert "sslerror" in str(error.value)
     assert "must never appear" not in str(error.value)
+    assert "private_detail" not in str(error.value)
 
 
 def config(**changes):
@@ -281,13 +289,14 @@ def test_child_environment_contains_only_transient_key_and_drops_pairing_token(m
     monkeypatch.setenv("SENTINEL_OTHER_SECRET", "must not be inherited")
     environment = service._collector_environment(SECRET)
     assert environment["SENTINEL_SENSOR_SECRET"] == SECRET
+    assert environment["SENTINEL_SENSOR_SERVICE_STATUS"] == "1"
     assert "SENTINEL_SENSOR_ENROLLMENT_TOKEN" not in environment
     assert "SENTINEL_OTHER_SECRET" not in environment
 
 
 def test_start_collector_uses_no_shell_and_never_places_key_in_arguments(monkeypatch, tmp_path):
     captured = {}
-    marker = object()
+    marker = SimpleNamespace()
 
     def popen(args, **kwargs):
         captured.update(args=args, **kwargs)
@@ -299,10 +308,37 @@ def test_start_collector_uses_no_shell_and_never_places_key_in_arguments(monkeyp
     assert process is marker
     assert captured["shell"] is False
     assert captured["stdin"] == service.subprocess.PIPE
-    assert captured["stdout"] == service.subprocess.DEVNULL
+    assert captured["stdout"] == service.subprocess.PIPE
     assert captured["stderr"] == service.subprocess.DEVNULL
+    assert captured["text"] is True
+    assert captured["env"]["SENTINEL_SENSOR_SERVICE_STATUS"] == "1"
     assert SECRET not in captured["args"]
     assert captured["env"]["SENTINEL_SENSOR_SECRET"] == SECRET
+
+
+def test_collector_output_keeps_only_allowlisted_health_codes():
+    process = SimpleNamespace(
+        stdout=io.StringIO(
+            "x" * 5000
+            + "\n"
+            + json.dumps(
+                {
+                    "status": "running",
+                    "last_send_error": "sslerror",
+                    "outbox_error": None,
+                    "event_message": "private telemetry must be discarded",
+                }
+            )
+            + "\n"
+            + json.dumps({"status": "unexpected", "last_send_error": "private telemetry"})
+            + "\n"
+        )
+    )
+    health = {}
+    lock = service.threading.Lock()
+    service._watch_collector_output(process, health, lock)
+    assert health == {"status": "running", "last_send_error": "sslerror", "outbox_error": None}
+    assert "private telemetry" not in json.dumps(health)
 
 
 def test_service_worker_stops_child_and_status_contains_no_secret(monkeypatch, tmp_path):

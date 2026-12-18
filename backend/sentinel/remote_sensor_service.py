@@ -32,6 +32,8 @@ COLLECTOR_RESTART_SECONDS = 10
 SENSOR_PATTERN = re.compile(r"^[a-zA-Z0-9_-]{1,80}$")
 ASSET_PATTERN = re.compile(r"^[a-zA-Z0-9_.:@-]{1,120}$")
 SERVICE_STATUSES = {"starting", "running", "restarting", "stopped", "failed"}
+COLLECTOR_HEALTH_STATUSES = {"starting", "running", "stopping", "stopped", "failed"}
+COLLECTOR_OUTBOX_ERRORS = {"spool_full", "spool_corrupt", "spool_error"}
 
 
 class RemoteSensorConfig(BaseModel):
@@ -365,6 +367,7 @@ def _collector_environment(secret):
     allowed = {"path", "systemroot", "windir", "temp", "tmp", "programdata", "programfiles", "programfiles(x86)"}
     environment = {key: value for key, value in os.environ.items() if key.casefold() in allowed}
     environment["SENTINEL_SENSOR_SECRET"] = secret
+    environment["SENTINEL_SENSOR_SERVICE_STATUS"] = "1"
     return environment
 
 
@@ -375,13 +378,94 @@ def start_collector(config, state_dir, secret, executable=None):
         cwd=str(Path(executable or sys.executable).resolve().parent),
         env=_collector_environment(secret),
         stdin=subprocess.PIPE,
-        stdout=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        bufsize=1,
         shell=False,
         close_fds=True,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
+    health = {}
+    health_lock = threading.Lock()
+    output_thread = threading.Thread(
+        target=_watch_collector_output,
+        args=(process, health, health_lock),
+        daemon=True,
+        name="kg-remote-sensor-output",
+    )
+    output_thread.start()
+    process._kg_collector_health = (health, health_lock, output_thread)
     return process
+
+
+def _watch_collector_output(process, health, health_lock):
+    """Retain only bounded health codes from the collector's structured output."""
+    stream = getattr(process, "stdout", None)
+    if stream is None:
+        return
+    while True:
+        line = stream.readline(4097)
+        if not line:
+            return
+        if len(line) > 4096:
+            while line and not line.endswith("\n"):
+                line = stream.readline(4097)
+            continue
+        try:
+            message = json.loads(line)
+        except (TypeError, json.JSONDecodeError):
+            continue
+        if not isinstance(message, dict):
+            continue
+        with health_lock:
+            status = message.get("status")
+            if isinstance(status, str) and status in COLLECTOR_HEALTH_STATUSES:
+                health["status"] = status
+            send_error = message.get("last_send_error")
+            if "last_send_error" in message and (
+                send_error is None
+                or isinstance(send_error, str)
+                and re.fullmatch(r"[a-z0-9_]{1,80}", send_error)
+            ):
+                health["last_send_error"] = send_error
+            outbox_error = message.get("outbox_error")
+            if "outbox_error" in message and (
+                outbox_error is None
+                or isinstance(outbox_error, str)
+                and outbox_error in COLLECTOR_OUTBOX_ERRORS
+            ):
+                health["outbox_error"] = outbox_error
+
+
+def _sanitize_collector_health(value):
+    if not isinstance(value, dict):
+        return {}
+    health = {}
+    status = value.get("status")
+    if isinstance(status, str) and status in COLLECTOR_HEALTH_STATUSES:
+        health["status"] = status
+    send_error = value.get("last_send_error")
+    if send_error is None or isinstance(send_error, str) and re.fullmatch(r"[a-z0-9_]{1,80}", send_error):
+        if "last_send_error" in value:
+            health["last_send_error"] = send_error
+    outbox_error = value.get("outbox_error")
+    if outbox_error is None or isinstance(outbox_error, str) and outbox_error in COLLECTOR_OUTBOX_ERRORS:
+        if "outbox_error" in value:
+            health["outbox_error"] = outbox_error
+    return health
+
+
+def collector_health(process):
+    """Return a copy of the collector's allowlisted health fields."""
+    state = getattr(process, "_kg_collector_health", None)
+    if not isinstance(state, tuple) or len(state) != 3:
+        return {}
+    health, health_lock, _output_thread = state
+    with health_lock:
+        return _sanitize_collector_health(health)
 
 
 def stop_collector(process, timeout=10):
@@ -403,7 +487,7 @@ def stop_collector(process, timeout=10):
             process.wait(timeout=2)
 
 
-def write_status(path, *, collector_status, config=None, error=None, started_at=None):
+def write_status(path, *, collector_status, config=None, error=None, started_at=None, health=None):
     if collector_status not in SERVICE_STATUSES:
         raise ValueError("Remote sensor status is not allowlisted")
     status = {
@@ -414,6 +498,7 @@ def write_status(path, *, collector_status, config=None, error=None, started_at=
         "started_at": started_at,
         "updated_at": datetime.now(timezone.utc).isoformat(),
         "error": error if error in {"config_invalid", "credential_unavailable", "collector_start_failed", "collector_exited"} else None,
+        "collector_health": _sanitize_collector_health(health),
     }
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -461,7 +546,14 @@ def run_service_worker(config_path, status_path, stop_event, *, poll_seconds=POL
                     started_at = datetime.now(timezone.utc).isoformat()
                     state = "running"
                     error = None
-                write_status(status_path, collector_status=state, config=config, error=error, started_at=started_at)
+                write_status(
+                    status_path,
+                    collector_status=state,
+                    config=config,
+                    error=error,
+                    started_at=started_at,
+                    health=collector_health(process),
+                )
             except (OSError, RuntimeError, ValueError):
                 if process is not None:
                     stop_collector(process)
