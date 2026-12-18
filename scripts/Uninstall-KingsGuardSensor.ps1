@@ -29,6 +29,7 @@ if ($agentExitCode -ne 0) {
     $diagnosticSuffix = if ($safeDiagnostic) { " ($safeDiagnostic)" } else { '' }
     throw "The KingsGuard sensor removal exited with code $agentExitCode$diagnosticSuffix."
 }
+Write-Output 'KG_SENSOR_UNINSTALL_SERVICE_REMOVED'
 
 $programFiles = [Environment]::GetFolderPath('ProgramFiles')
 $installRoot = [IO.Path]::GetFullPath((Join-Path $programFiles 'KingsGuard\RemoteSensor'))
@@ -44,6 +45,7 @@ if (Test-Path -LiteralPath $installRoot) {
     }
     Remove-Item -LiteralPath $installRoot -Recurse -Force
 }
+Write-Output 'KG_SENSOR_UNINSTALL_FILES_REMOVED'
 if ($PurgeLocalData) {
     Write-Host 'The local service, DPAPI-protected key, event cursor, and encrypted outbox were removed.'
 } else {

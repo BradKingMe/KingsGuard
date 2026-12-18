@@ -62,7 +62,8 @@ requireText(powershellRunner, [
 requireText(uninstaller, [
   '$agentOutput = @(& $sourceAgent @agentArguments 2>&1)',
   '$safeDiagnosticPattern =',
-  'sensor_uninstall_',
+  'KG_SENSOR_UNINSTALL_SERVICE_REMOVED',
+  'KG_SENSOR_UNINSTALL_FILES_REMOVED',
 ], 'Remote sensor uninstaller diagnostics')
 if (/--token(?:\s|['"])/i.test(powershellRunner)) {
   problems.push('The lifecycle runner must not pass a pairing token as a command-line argument.')

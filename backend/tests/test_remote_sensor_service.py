@@ -61,12 +61,12 @@ def test_lifecycle_command_failure_keeps_only_allowlisted_uninstall_diagnostic(m
     qualifier = runpy.run_path(str(repository_root / "scripts" / "qualify_remote_sensor_service.py"))
     result = SimpleNamespace(
         returncode=1,
-        stdout="private runner path should not be copied to diagnostics",
-        stderr="sensor_uninstall_delete_service_winerror_1072",
+        stdout="KG_SENSOR_UNINSTALL_SERVICE_REMOVED",
+        stderr="private runner path should not be copied to diagnostics",
     )
     monkeypatch.setattr(subprocess, "run", lambda *_args, **_kwargs: result)
 
-    with pytest.raises(RuntimeError, match="sensor_uninstall_delete_service_winerror_1072") as exc:
+    with pytest.raises(RuntimeError, match="last stage KG_SENSOR_UNINSTALL_SERVICE_REMOVED") as exc:
         qualifier["_run_checked"](["test"], label="Uninstall diagnostic test")
 
     assert "private runner path" not in str(exc.value)

@@ -548,7 +548,11 @@ def _run_checked(command, *, env=None, timeout=90, label):
             r"sensor_uninstall_(?:(?:open_scm|open_service|stop_service|delete_service)_(?:winerror_\d{1,5}|stop_timeout|operation_failed)|failed_[A-Za-z][A-Za-z0-9]{0,63})",
             output,
         )
-        suffix = f" ({safe_diagnostic.group(0)})" if safe_diagnostic else ""
+        if safe_diagnostic:
+            suffix = f" ({safe_diagnostic.group(0)})"
+        else:
+            markers = re.findall(r"KG_SENSOR_UNINSTALL_(?:SERVICE_REMOVED|FILES_REMOVED)", output)
+            suffix = f" (last stage {markers[-1]})" if markers else ""
         raise RuntimeError(f"{label} failed with exit code {result.returncode}{suffix}")
     return result
 
