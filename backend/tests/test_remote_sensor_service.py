@@ -29,6 +29,7 @@ def test_lifecycle_heartbeat_timeout_reports_only_safe_collector_status(tmp_path
                     "status": "running",
                     "phase": "heartbeat_pending",
                     "last_send_error": "sslerror",
+                    "process_alive": True,
                     "private_detail": "must never appear in diagnostics",
                 },
                 "sensor_secret": "must never appear in diagnostics",
@@ -49,6 +50,7 @@ def test_lifecycle_heartbeat_timeout_reports_only_safe_collector_status(tmp_path
     assert "collector_exited" in str(error.value)
     assert "sslerror" in str(error.value)
     assert "heartbeat_pending" in str(error.value)
+    assert '"process_alive":true' in str(error.value)
     assert "must never appear" not in str(error.value)
     assert "private_detail" not in str(error.value)
 
@@ -362,8 +364,14 @@ def test_service_worker_stops_child_and_status_contains_no_secret(monkeypatch, t
     stopped = []
 
     class Child:
+        exit_code = None
+
         def poll(self):
-            return None
+            return self.exit_code
+
+    def stop_child(child, **_kwargs):
+        child.exit_code = 0
+        stopped.append(child)
 
     class StopAfterWait:
         stopping = False
@@ -375,12 +383,14 @@ def test_service_worker_stops_child_and_status_contains_no_secret(monkeypatch, t
             self.stopping = True
 
     monkeypatch.setattr(service, "start_collector", lambda *args: started.append(args) or Child())
-    monkeypatch.setattr(service, "stop_collector", lambda child, **_kwargs: stopped.append(child))
+    monkeypatch.setattr(service, "stop_collector", stop_child)
     service.run_service_worker(config_path, status_path, StopAfterWait(), poll_seconds=0.01, executable="agent.exe")
 
     status = json.loads(status_path.read_text(encoding="utf-8"))
     assert status["collector_status"] == "stopped"
     assert status["sensor_id"] == "sensor_remote_01"
+    assert status["collector_health"]["process_alive"] is False
+    assert status["collector_health"]["process_exit_code"] == 0
     assert SECRET not in status_path.read_text(encoding="utf-8")
     assert len(started) == 1 and started[0][2] == SECRET
     assert len(stopped) == 1

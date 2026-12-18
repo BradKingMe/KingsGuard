@@ -34,7 +34,9 @@ ASSET_PATTERN = re.compile(r"^[a-zA-Z0-9_.:@-]{1,120}$")
 SERVICE_STATUSES = {"starting", "running", "restarting", "stopped", "failed"}
 COLLECTOR_HEALTH_STATUSES = {"starting", "running", "stopping", "stopped", "failed"}
 COLLECTOR_OUTBOX_ERRORS = {"spool_full", "spool_corrupt", "spool_error"}
-COLLECTOR_PHASES = {"entrypoint", "initializing", "heartbeat_pending", "collecting", "retry_wait", "running"}
+COLLECTOR_PHASES = {
+    "process_started", "entrypoint", "initializing", "heartbeat_pending", "collecting", "retry_wait", "running"
+}
 
 
 class RemoteSensorConfig(BaseModel):
@@ -389,7 +391,7 @@ def start_collector(config, state_dir, secret, executable=None):
         close_fds=True,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
-    health = {}
+    health = {"status": "starting", "phase": "process_started"}
     health_lock = threading.Lock()
     output_thread = threading.Thread(
         target=_watch_collector_output,
@@ -462,17 +464,30 @@ def _sanitize_collector_health(value):
     if outbox_error is None or isinstance(outbox_error, str) and outbox_error in COLLECTOR_OUTBOX_ERRORS:
         if "outbox_error" in value:
             health["outbox_error"] = outbox_error
+    process_alive = value.get("process_alive")
+    if isinstance(process_alive, bool):
+        health["process_alive"] = process_alive
+    exit_code = value.get("process_exit_code")
+    if isinstance(exit_code, int) and not isinstance(exit_code, bool) and -(2**31) <= exit_code <= 2**32 - 1:
+        health["process_exit_code"] = exit_code
     return health
 
 
 def collector_health(process):
     """Return a copy of the collector's allowlisted health fields."""
     state = getattr(process, "_kg_collector_health", None)
-    if not isinstance(state, tuple) or len(state) != 3:
-        return {}
-    health, health_lock, _output_thread = state
-    with health_lock:
-        return _sanitize_collector_health(health)
+    if isinstance(state, tuple) and len(state) == 3:
+        health, health_lock, _output_thread = state
+        with health_lock:
+            snapshot = dict(health)
+    else:
+        snapshot = {}
+    if process is not None and callable(getattr(process, "poll", None)):
+        exit_code = process.poll()
+        snapshot["process_alive"] = exit_code is None
+        if exit_code is not None:
+            snapshot["process_exit_code"] = exit_code
+    return _sanitize_collector_health(snapshot)
 
 
 def stop_collector(process, timeout=10):
@@ -572,7 +587,13 @@ def run_service_worker(config_path, status_path, stop_event, *, poll_seconds=POL
             stop_event.wait(max(0.05, poll_seconds))
     finally:
         stop_collector(process)
-        write_status(status_path, collector_status="stopped", config=config, started_at=started_at)
+        write_status(
+            status_path,
+            collector_status="stopped",
+            config=config,
+            started_at=started_at,
+            health=collector_health(process),
+        )
 
 
 def _service_command(config, status):

@@ -644,9 +644,16 @@ def _wait_heartbeat(gateway, count, status_path):
                     safe_health["status"] = health_status
                 phase = raw_health.get("phase")
                 if isinstance(phase, str) and phase in {
-                    "entrypoint", "initializing", "heartbeat_pending", "collecting", "retry_wait", "running"
+                    "process_started", "entrypoint", "initializing", "heartbeat_pending", "collecting",
+                    "retry_wait", "running",
                 }:
                     safe_health["phase"] = phase
+                process_alive = raw_health.get("process_alive")
+                if isinstance(process_alive, bool):
+                    safe_health["process_alive"] = process_alive
+                exit_code = raw_health.get("process_exit_code")
+                if isinstance(exit_code, int) and not isinstance(exit_code, bool) and -(2**31) <= exit_code <= 2**32 - 1:
+                    safe_health["process_exit_code"] = exit_code
                 send_error = raw_health.get("last_send_error")
                 if "last_send_error" in raw_health and (
                     send_error is None
