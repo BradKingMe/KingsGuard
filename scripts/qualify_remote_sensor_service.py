@@ -642,6 +642,11 @@ def _wait_heartbeat(gateway, count, status_path):
                     "starting", "running", "stopping", "stopped", "failed"
                 }:
                     safe_health["status"] = health_status
+                phase = raw_health.get("phase")
+                if isinstance(phase, str) and phase in {
+                    "entrypoint", "initializing", "heartbeat_pending", "collecting", "retry_wait", "running"
+                }:
+                    safe_health["phase"] = phase
                 send_error = raw_health.get("last_send_error")
                 if "last_send_error" in raw_health and (
                     send_error is None

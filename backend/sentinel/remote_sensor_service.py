@@ -34,6 +34,7 @@ ASSET_PATTERN = re.compile(r"^[a-zA-Z0-9_.:@-]{1,120}$")
 SERVICE_STATUSES = {"starting", "running", "restarting", "stopped", "failed"}
 COLLECTOR_HEALTH_STATUSES = {"starting", "running", "stopping", "stopped", "failed"}
 COLLECTOR_OUTBOX_ERRORS = {"spool_full", "spool_corrupt", "spool_error"}
+COLLECTOR_PHASES = {"entrypoint", "initializing", "heartbeat_pending", "collecting", "retry_wait", "running"}
 
 
 class RemoteSensorConfig(BaseModel):
@@ -424,6 +425,9 @@ def _watch_collector_output(process, health, health_lock):
             status = message.get("status")
             if isinstance(status, str) and status in COLLECTOR_HEALTH_STATUSES:
                 health["status"] = status
+            phase = message.get("phase")
+            if isinstance(phase, str) and phase in COLLECTOR_PHASES:
+                health["phase"] = phase
             send_error = message.get("last_send_error")
             if "last_send_error" in message and (
                 send_error is None
@@ -447,6 +451,9 @@ def _sanitize_collector_health(value):
     status = value.get("status")
     if isinstance(status, str) and status in COLLECTOR_HEALTH_STATUSES:
         health["status"] = status
+    phase = value.get("phase")
+    if isinstance(phase, str) and phase in COLLECTOR_PHASES:
+        health["phase"] = phase
     send_error = value.get("last_send_error")
     if send_error is None or isinstance(send_error, str) and re.fullmatch(r"[a-z0-9_]{1,80}", send_error):
         if "last_send_error" in value:

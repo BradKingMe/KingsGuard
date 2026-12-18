@@ -27,6 +27,7 @@ def test_lifecycle_heartbeat_timeout_reports_only_safe_collector_status(tmp_path
                 "error": "collector_exited",
                 "collector_health": {
                     "status": "running",
+                    "phase": "heartbeat_pending",
                     "last_send_error": "sslerror",
                     "private_detail": "must never appear in diagnostics",
                 },
@@ -47,6 +48,7 @@ def test_lifecycle_heartbeat_timeout_reports_only_safe_collector_status(tmp_path
     assert "collector_status" in str(error.value)
     assert "collector_exited" in str(error.value)
     assert "sslerror" in str(error.value)
+    assert "heartbeat_pending" in str(error.value)
     assert "must never appear" not in str(error.value)
     assert "private_detail" not in str(error.value)
 
@@ -324,6 +326,7 @@ def test_collector_output_keeps_only_allowlisted_health_codes():
             + json.dumps(
                 {
                     "status": "running",
+                    "phase": "heartbeat_pending",
                     "last_send_error": "sslerror",
                     "outbox_error": None,
                     "event_message": "private telemetry must be discarded",
@@ -337,7 +340,12 @@ def test_collector_output_keeps_only_allowlisted_health_codes():
     health = {}
     lock = service.threading.Lock()
     service._watch_collector_output(process, health, lock)
-    assert health == {"status": "running", "last_send_error": "sslerror", "outbox_error": None}
+    assert health == {
+        "status": "running",
+        "phase": "heartbeat_pending",
+        "last_send_error": "sslerror",
+        "outbox_error": None,
+    }
     assert "private telemetry" not in json.dumps(health)
 
 

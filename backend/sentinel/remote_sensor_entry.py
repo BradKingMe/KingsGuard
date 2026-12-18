@@ -1,5 +1,7 @@
 """Frozen entry point for the standalone remote Windows sensor package."""
 
+import json
+import os
 import sys
 
 
@@ -12,6 +14,8 @@ def main():
 
         service_main(args)
     elif mode == "--windows-sensor":
+        if os.environ.get("SENTINEL_SENSOR_SERVICE_STATUS") == "1":
+            print(json.dumps({"status": "starting", "phase": "entrypoint"}, separators=(",", ":")), flush=True)
         from sentinel.windows_sensor import main as sensor_main
 
         sensor_main(args)

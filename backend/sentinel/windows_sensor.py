@@ -572,7 +572,7 @@ def heartbeat_outbox_status(spool, error=None):
     return status
 
 
-def emit_service_status(spool, *, result=None, error=None):
+def emit_service_status(spool, *, result=None, error=None, phase=None):
     """Write only bounded, non-event collector health fields for the Windows service."""
     if not os.environ.get("SENTINEL_SENSOR_SERVICE_STATUS"):
         return
@@ -581,6 +581,10 @@ def emit_service_status(spool, *, result=None, error=None):
         "last_send_error": None,
         "outbox_error": None,
     }
+    if isinstance(phase, str) and phase in {
+        "entrypoint", "initializing", "heartbeat_pending", "collecting", "retry_wait", "running"
+    }:
+        payload["phase"] = phase
     try:
         queue = spool.stats()
         payload.update(
@@ -817,6 +821,7 @@ def main(argv=None):
     spool = EncryptedEventSpool(spool_dir, args.sensor_id, args.asset_id)
     sources = [*args.channel, *(["Windows Firewall log"] if args.include_firewall_log else [])]
     print(f"KingsGuard sensor started for asset {args.asset_id}; sources: {', '.join(sources)}")
+    emit_service_status(spool, phase="initializing")
     failed_once = False
     last_heartbeat = None
     last_outbox_error = None
@@ -831,6 +836,7 @@ def main(argv=None):
                 if last_heartbeat is None or time.monotonic() - last_heartbeat >= 60:
                     heartbeat_attempted = True
                     last_heartbeat = time.monotonic()
+                    emit_service_status(spool, phase="heartbeat_pending")
                     send_heartbeat(
                         client,
                         args.api_url,
@@ -838,6 +844,7 @@ def main(argv=None):
                         secret,
                         outbox=heartbeat_outbox_status(spool, last_outbox_error),
                     )
+                    emit_service_status(spool, phase="collecting")
                 result = collect_once(
                     client,
                     args.api_url,
@@ -887,7 +894,7 @@ def main(argv=None):
                         f"Windows Firewall log: read {summary['records']}, normalized {summary['normalized']}, "
                         f"{delivery}{details}"
                     )
-                emit_service_status(spool, result=result)
+                emit_service_status(spool, result=result, phase="running")
             except (OSError, RuntimeError, httpx.HTTPError, ValueError) as exc:
                 if isinstance(exc, TelemetrySpoolFull):
                     last_outbox_error = exc
@@ -895,7 +902,7 @@ def main(argv=None):
                     last_outbox_error = exc
                 elif isinstance(exc, TelemetrySpoolError):
                     last_outbox_error = exc
-                emit_service_status(spool, error=exc)
+                emit_service_status(spool, error=exc, phase="retry_wait")
                 if not heartbeat_attempted and (
                     last_heartbeat is None or time.monotonic() - last_heartbeat >= 60
                 ):
