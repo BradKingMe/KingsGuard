@@ -24,9 +24,15 @@ function Wait-ForCondition {
 
 function Write-LifecycleTrace {
     $tracePath = $env:KG_INSTALLER_LIFECYCLE_TRACE
-    if (-not $tracePath -or -not (Test-Path -LiteralPath $tracePath -PathType Leaf)) { return }
+    if (-not $tracePath) { return }
+    $traceDirectory = [IO.Path]::GetDirectoryName($tracePath)
+    $tracePrefix = [IO.Path]::GetFileName($tracePath) + '.'
+    $traceFiles = @(Get-ChildItem -LiteralPath $traceDirectory -Filter "$tracePrefix*" -File -ErrorAction SilentlyContinue | Sort-Object Name)
+    if (-not $traceFiles) { return }
     Write-Output 'KG_WINDOWS_INSTALLER_TRACE_BEGIN'
-    Get-Content -LiteralPath $tracePath | ForEach-Object { Write-Output "KG_WINDOWS_INSTALLER_TRACE $_" }
+    foreach ($traceFile in $traceFiles) {
+        Get-Content -LiteralPath $traceFile.FullName | ForEach-Object { Write-Output "KG_WINDOWS_INSTALLER_TRACE $($_)" }
+    }
     Write-Output 'KG_WINDOWS_INSTALLER_TRACE_END'
 }
 
@@ -79,8 +85,12 @@ function Invoke-LifecycleProcess {
     )
 
     Write-Output "${Stage}_STARTED"
-    if ($env:KG_INSTALLER_LIFECYCLE_TRACE -and (Test-Path -LiteralPath $env:KG_INSTALLER_LIFECYCLE_TRACE)) {
-        Remove-Item -LiteralPath $env:KG_INSTALLER_LIFECYCLE_TRACE -Force -ErrorAction Stop
+    if ($env:KG_INSTALLER_LIFECYCLE_TRACE) {
+        $traceDirectory = [IO.Path]::GetDirectoryName($env:KG_INSTALLER_LIFECYCLE_TRACE)
+        $tracePrefix = [IO.Path]::GetFileName($env:KG_INSTALLER_LIFECYCLE_TRACE) + '.'
+        Get-ChildItem -LiteralPath $traceDirectory -Filter "$tracePrefix*" -File -ErrorAction SilentlyContinue |
+            Remove-Item -Force -ErrorAction Stop
+        Remove-Item -LiteralPath $env:KG_INSTALLER_LIFECYCLE_TRACE -Force -ErrorAction SilentlyContinue
     }
     $process = Start-Process -FilePath $FilePath -ArgumentList $ArgumentList -PassThru -WindowStyle Hidden
     try {

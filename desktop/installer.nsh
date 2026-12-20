@@ -1,16 +1,16 @@
-!macro kgTrace MESSAGE
+!macro kgTrace MESSAGE TEXT
   ReadEnvStr $R8 "KG_INSTALLER_LIFECYCLE_TRACE"
   ${if} $R8 != ""
-    FileOpen $R9 "$R8" a
+    FileOpen $R9 "$R8.${MESSAGE}" w
     ${ifNot} ${Errors}
-      FileWrite $R9 "${MESSAGE}$\r$\n"
+      FileWrite $R9 "${TEXT}$\r$\n"
       FileClose $R9
     ${endIf}
   ${endIf}
 !macroend
 
 !macro customInit
-  !insertmacro kgTrace "customInit:started"
+  !insertmacro kgTrace "customInit_started" "customInit started"
   ; Older installed versions delete sensor-service.json during their own uninstall.
   ; Stage it in the same ACL-protected directory before electron-builder removes the old app.
   ExpandEnvStrings $R0 "%ProgramData%"
@@ -30,11 +30,11 @@
     MessageBox MB_ICONSTOP|MB_TOPMOST "KingsGuard could not safely preserve the authorized sensor config. The update has stopped before removing the existing installation."
     Abort
   kg_update_config_done:
-  !insertmacro kgTrace "customInit:completed"
+  !insertmacro kgTrace "customInit_completed" "customInit completed"
 !macroend
 
 !macro customInstall
-  !insertmacro kgTrace "customInstall:started"
+  !insertmacro kgTrace "customInstall_started" "customInstall started"
   ExpandEnvStrings $R0 "%ProgramData%"
   ; Restore the previous opt-in before the new service starts. The file stays in the
   ; ACL-protected control directory while the old app version is removed.
@@ -54,24 +54,24 @@
   kg_install_sensor_service:
   nsExec::ExecToLog `"$INSTDIR\resources\runtime\KingsGuardRuntime.exe" --install-sensor-service --config "$R0\KingsGuard\control\sensor-service.json" --status "$R0\KingsGuard\status\sensor-service-status.json"`
   Pop $0
-  !insertmacro kgTrace "customInstall:service-command-result=$0"
+  !insertmacro kgTrace "customInstall_service_result" "customInstall service result $0"
   ${If} $0 != 0
     MessageBox MB_ICONSTOP|MB_TOPMOST "KingsGuard could not install its Windows sensor service. The installer will stop. Run setup again using a Windows administrator account."
     Abort
   ${EndIf}
-  !insertmacro kgTrace "customInstall:completed"
+  !insertmacro kgTrace "customInstall_completed" "customInstall completed"
 !macroend
 
 !macro customUnInit
-  !insertmacro kgTrace "customUnInit:started"
-  !insertmacro kgTrace "customUnInit:completed"
+  !insertmacro kgTrace "customUnInit_started" "customUnInit started"
+  !insertmacro kgTrace "customUnInit_completed" "customUnInit completed"
 !macroend
 
 !macro customUnInstall
-  !insertmacro kgTrace "customUnInstall:started"
+  !insertmacro kgTrace "customUnInstall_started" "customUnInstall started"
   nsExec::ExecToLog `"$INSTDIR\resources\runtime\KingsGuardRuntime.exe" --uninstall-sensor-service`
   Pop $0
-  !insertmacro kgTrace "customUnInstall:service-command-result=$0"
+  !insertmacro kgTrace "customUnInstall_service_result" "customUnInstall service result $0"
   ${If} $0 != 0
     MessageBox MB_ICONSTOP|MB_TOPMOST "KingsGuard could not stop and remove its Windows sensor service. The installer will keep the application files in place. Restart Windows and try uninstalling again."
     Abort
@@ -89,5 +89,5 @@
     RMDir "$R0\KingsGuard\control"
     RMDir "$R0\KingsGuard\status"
   ${endIf}
-  !insertmacro kgTrace "customUnInstall:completed"
+  !insertmacro kgTrace "customUnInstall_completed" "customUnInstall completed"
 !macroend
