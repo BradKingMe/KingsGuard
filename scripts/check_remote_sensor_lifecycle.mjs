@@ -98,15 +98,15 @@ if (args.has('--docs-only')) {
   requireText(packageDocs, [
     'Hosted Windows Actions lifecycle qualification',
     'loopback-only HTTPS test gateway',
-    'first successful hosted lifecycle run',
+    'service lifecycle passed once on a disposable hosted Windows runner',
   ], 'Remote sensor package guide')
   requireText(deploymentDocs, [
     'windows-remote-sensor-lifecycle.yml',
     'no production credentials',
   ], 'Deployment guide')
   requireText(roadmapDocs, [
-    'hosted remote sensor lifecycle workflow',
-    'first successful hosted run',
+    'standalone remote Event Log sensor lifecycle passed one hosted Windows qualification',
+    'separate desktop installer lifecycle test was cancelled at its 90-minute job limit',
   ], 'Roadmap')
   requireText(securityDocs, [
     'Remote sensor lifecycle qualification',

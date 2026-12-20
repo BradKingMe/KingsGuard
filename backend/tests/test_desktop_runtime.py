@@ -396,6 +396,7 @@ def test_desktop_distribution_disables_packet_capture_until_sensor_service_exist
         }
     )
     monkeypatch.setattr(api, "settings", lambda: desktop_cfg)
+    monkeypatch.setattr(api, "service_state", lambda: {"installed": False, "state": "missing"})
     signin(client)
     response = client.get("/api/network/local")
     assert response.status_code == 200

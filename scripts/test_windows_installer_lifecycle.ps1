@@ -22,6 +22,33 @@ function Wait-ForCondition {
     throw $FailureMessage
 }
 
+function Invoke-LifecycleProcess {
+    param(
+        [Parameter(Mandatory = $true)][string]$FilePath,
+        [Parameter(Mandatory = $true)][string[]]$ArgumentList,
+        [Parameter(Mandatory = $true)][string]$Stage,
+        [int]$TimeoutSeconds = 300
+    )
+
+    Write-Output "${Stage}_STARTED"
+    $process = Start-Process -FilePath $FilePath -ArgumentList $ArgumentList -PassThru -WindowStyle Hidden
+    try {
+        if (-not $process.WaitForExit($TimeoutSeconds * 1000)) {
+            try { $process.Kill() } catch { }
+            try { [void]$process.WaitForExit(5000) } catch { }
+            throw "$Stage exceeded its $TimeoutSeconds-second limit."
+        }
+        $process.Refresh()
+        if ($process.ExitCode -ne 0) {
+            throw "$Stage exited with code $($process.ExitCode)."
+        }
+        Write-Output "${Stage}_COMPLETED"
+    }
+    finally {
+        $process.Dispose()
+    }
+}
+
 function Invoke-LifecycleQualification {
     if ($env:GITHUB_ACTIONS -cne 'true' -or [string]::IsNullOrWhiteSpace($env:RUNNER_TEMP) -or [string]::IsNullOrWhiteSpace($env:GITHUB_WORKSPACE)) {
         throw 'Installer lifecycle qualification is restricted to a disposable GitHub-hosted Actions runner.'
@@ -67,8 +94,7 @@ function Invoke-LifecycleQualification {
     $uninstaller = Join-Path $installRoot 'Uninstall KingsGuard.exe'
     try {
         $installAttempted = $true
-        $installProcess = Start-Process -FilePath $installer -ArgumentList @('/S') -PassThru -Wait -WindowStyle Hidden
-        if ($installProcess.ExitCode -ne 0) { throw "Silent installer exited with code $($installProcess.ExitCode)." }
+        Invoke-LifecycleProcess -FilePath $installer -ArgumentList @('/S') -Stage 'KG_WINDOWS_INSTALLER_FRESH_INSTALL'
 
         $appPath = Join-Path $installRoot 'KingsGuard.exe'
         $runtimePath = Join-Path $installRoot 'resources\runtime\KingsGuardRuntime.exe'
@@ -102,8 +128,7 @@ function Invoke-LifecycleQualification {
         $configFixture = '{"qualification_marker":"preserve-on-update"}'
         [IO.File]::WriteAllText($configPath, $configFixture, [Text.UTF8Encoding]::new($false))
 
-        $updateProcess = Start-Process -FilePath $installer -ArgumentList @('/S') -PassThru -Wait -WindowStyle Hidden
-        if ($updateProcess.ExitCode -ne 0) { throw "In-place installer update exited with code $($updateProcess.ExitCode)." }
+        Invoke-LifecycleProcess -FilePath $installer -ArgumentList @('/S') -Stage 'KG_WINDOWS_INSTALLER_IN_PLACE_UPDATE'
         if (-not (Test-Path -LiteralPath $configPath -PathType Leaf)) {
             throw 'The in-place installer update removed the existing sensor configuration.'
         }
@@ -116,8 +141,7 @@ function Invoke-LifecycleQualification {
         }
 
         Get-Process -Name 'KingsGuard' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-        $removeProcess = Start-Process -FilePath $uninstaller -ArgumentList @('/S') -PassThru -Wait -WindowStyle Hidden
-        if ($removeProcess.ExitCode -ne 0) { throw "Silent uninstaller exited with code $($removeProcess.ExitCode)." }
+        Invoke-LifecycleProcess -FilePath $uninstaller -ArgumentList @('/S') -Stage 'KG_WINDOWS_INSTALLER_UNINSTALL'
         Wait-ForCondition -FailureMessage 'The sensor service remained registered after uninstall.' -Condition {
             return -not [bool](Get-Service -Name $serviceName -ErrorAction SilentlyContinue)
         }
@@ -137,8 +161,7 @@ function Invoke-LifecycleQualification {
         if ($installAttempted -and (Test-Path -LiteralPath $uninstaller -PathType Leaf)) {
             try {
                 Get-Process -Name 'KingsGuard' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-                $cleanup = Start-Process -FilePath $uninstaller -ArgumentList @('/S') -PassThru -Wait -WindowStyle Hidden
-                if ($cleanup.ExitCode -ne 0) { Write-Warning 'Best-effort runner cleanup uninstaller returned a nonzero exit code.' }
+                Invoke-LifecycleProcess -FilePath $uninstaller -ArgumentList @('/S') -Stage 'KG_WINDOWS_INSTALLER_BEST_EFFORT_CLEANUP' -TimeoutSeconds 180
             }
             catch {
                 Write-Warning 'Best-effort runner cleanup could not complete the KingsGuard uninstall.'

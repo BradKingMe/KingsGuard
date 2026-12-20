@@ -36,9 +36,16 @@ for (const required of [
   'in-place installer update',
   'sensor-service.json',
   'preserve-on-update',
+  'WaitForExit($TimeoutSeconds * 1000)',
+  'KG_WINDOWS_INSTALLER_FRESH_INSTALL',
+  'KG_WINDOWS_INSTALLER_IN_PLACE_UPDATE',
+  'KG_WINDOWS_INSTALLER_UNINSTALL',
   'KG_WINDOWS_INSTALLER_LIFECYCLE_OK',
 ]) {
   if (!runner.includes(required)) problems.push(`The lifecycle runner is missing ${required}.`)
+}
+if (/Start-Process[^\r\n]*-Wait/i.test(runner)) {
+  problems.push('Installer lifecycle process waits must have explicit timeouts.')
 }
 if (!fs.readFileSync('desktop/installer.nsh', 'utf8').includes('${ifNot} ${isUpdated}')) {
   problems.push('The NSIS uninstaller must preserve sensor configuration during update-mode uninstall.')
