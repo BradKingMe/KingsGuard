@@ -427,6 +427,7 @@ def install_sensor_service(config_path=None, status_path=None):
 def uninstall_sensor_service():
     if os.name != "nt":
         return
+    import win32con
     import win32service
 
     manager = win32service.OpenSCManager(None, None, win32service.SC_MANAGER_CONNECT)
@@ -436,7 +437,7 @@ def uninstall_sensor_service():
             service = win32service.OpenService(
                 manager,
                 SERVICE_NAME,
-                win32service.SERVICE_STOP | win32service.DELETE | win32service.SERVICE_QUERY_STATUS,
+                win32service.SERVICE_STOP | win32con.DELETE | win32service.SERVICE_QUERY_STATUS,
             )
         except win32service.error as exc:
             if getattr(exc, "winerror", None) == 1060:  # ERROR_SERVICE_DOES_NOT_EXIST

@@ -66,6 +66,10 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          $env:SENTINEL_AUDIT_KEY = 'windows-installer-test-audit-key-000000000001'
+          $env:SENTINEL_SECRET_KEY = 'windows-installer-test-secret-key-000000000001'
+          & .venv\Scripts\python.exe -m pytest backend\tests\test_windows_sensor_service.py -q
+          if ($LASTEXITCODE -ne 0) { throw 'Windows sensor service unit tests failed.' }
           Push-Location desktop
           try { npm.cmd run build:win; if ($LASTEXITCODE -ne 0) { throw 'Windows installer build failed.' } }
           finally { Pop-Location }

@@ -10,6 +10,7 @@ const problems = []
 for (const required of [
   "runs-on: windows-latest",
   'npm.cmd run build:win',
+  'test_windows_sensor_service.py -q',
   'test_windows_installer_lifecycle.ps1',
   'github.event.repository.default_branch',
   'permissions:',
@@ -40,9 +41,6 @@ for (const required of [
   'KG_WINDOWS_INSTALLER_FRESH_INSTALL',
   'KG_WINDOWS_INSTALLER_IN_PLACE_UPDATE',
   'function Stop-InstalledDesktop',
-  'function Write-LifecycleProcessSnapshot',
-  'function Write-LifecycleTrace',
-  'KG_INSTALLER_LIFECYCLE_TRACE',
   'KG_WINDOWS_INSTALLER_UNINSTALL',
   'KG_WINDOWS_INSTALLER_LIFECYCLE_OK',
 ]) {
@@ -58,12 +56,17 @@ if (/Start-Process[^\r\n]*-Wait/i.test(runner)) {
 if (!fs.readFileSync('desktop/installer.nsh', 'utf8').includes('${ifNot} ${isUpdated}')) {
   problems.push('The NSIS uninstaller must preserve sensor configuration during update-mode uninstall.')
 }
-const installerHooks = fs.readFileSync('desktop/installer.nsh', 'utf8')
-if (!installerHooks.includes('ReadEnvStr $R8 "KG_INSTALLER_LIFECYCLE_TRACE"')) {
-  problems.push('Installer lifecycle diagnostics must be opt-in through the test-provided trace path.')
+const windowsSensorService = fs.readFileSync('backend/sentinel/windows_sensor_service.py', 'utf8')
+const windowsSensorTests = fs.readFileSync('backend/tests/test_windows_sensor_service.py', 'utf8')
+if (!windowsSensorService.includes('win32service.SERVICE_STOP | win32con.DELETE | win32service.SERVICE_QUERY_STATUS')) {
+  problems.push('The Windows service uninstaller must use the pywin32 win32con.DELETE access right.')
 }
-if (!installerHooks.includes('customUnInit_started')) {
-  problems.push('Installer lifecycle diagnostics must show entry into the previous uninstaller initialization path.')
+if (!windowsSensorTests.includes('assert not hasattr(api, "DELETE")')) {
+  problems.push('The Windows service test fixture must not hide a missing win32service.DELETE constant.')
+}
+const installerHooks = fs.readFileSync('desktop/installer.nsh', 'utf8')
+if (!installerHooks.includes('nsExec::ExecToLog /TIMEOUT=30000') || !installerHooks.includes('!macro customUnInstallCheck')) {
+  problems.push('Sensor-service installer hooks must be bounded and fail without hanging in silent mode.')
 }
 if (/Remove-Item\s+(-Recurse|-Force).*(ProgramFiles|ProgramData)/i.test(runner)) {
   problems.push('The lifecycle runner must not recursively delete machine-wide KingsGuard paths.')

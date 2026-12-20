@@ -269,7 +269,6 @@ def _fake_scm(monkeypatch, **overrides):
         SERVICE_CONFIG_FAILURE_ACTIONS=9,
         SC_ACTION_RESTART=10,
         SERVICE_STOP=11,
-        DELETE=12,
         SERVICE_QUERY_STATUS=13,
         SERVICE_STOPPED=14,
         SERVICE_RUNNING=15,
@@ -286,6 +285,7 @@ def _fake_scm(monkeypatch, **overrides):
         DeleteService=lambda *args: calls.append(("delete", args)),
         CloseServiceHandle=lambda handle: calls.append(("close", handle)),
     )
+    monkeypatch.setitem(sys.modules, "win32con", SimpleNamespace(DELETE=0x00010000))
     for name, handler in overrides.items():
         setattr(api, name, handler)
     monkeypatch.setitem(sys.modules, "win32service", api)
@@ -383,6 +383,9 @@ def test_uninstall_sensor_service_stops_before_deleting(monkeypatch):
     delete_index = next(index for index, call in enumerate(calls) if call[0] == "delete")
     assert calls[control_index][1][1] == api.SERVICE_CONTROL_STOP
     assert control_index < delete_index
+    open_call = next(args for kind, args in calls if kind == "open")
+    assert open_call[2] == api.SERVICE_STOP | 0x00010000 | api.SERVICE_QUERY_STATUS
+    assert not hasattr(api, "DELETE")
 
 
 @pytest.mark.skipif(os.name != "nt", reason="SCM lifecycle is Windows-specific")
