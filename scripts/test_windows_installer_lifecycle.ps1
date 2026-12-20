@@ -124,6 +124,54 @@ function Stop-InstalledDesktop {
     }
 }
 
+function Write-SensorServiceDiagnostics {
+    param([Parameter(Mandatory = $true)][string]$ServiceName)
+
+    try {
+        $service = Get-CimInstance -ClassName Win32_Service -Filter "Name='$ServiceName'"
+        if ($service) {
+            Write-Output "KG_WINDOWS_SENSOR_SERVICE_DIAGNOSTIC state=$($service.State) exit=$($service.ExitCode) serviceExit=$($service.ServiceSpecificExitCode) pid=$($service.ProcessId)"
+        }
+        else {
+            Write-Output 'KG_WINDOWS_SENSOR_SERVICE_DIAGNOSTIC service=not-registered'
+        }
+    }
+    catch {
+        Write-Output 'KG_WINDOWS_SENSOR_SERVICE_DIAGNOSTIC query=unavailable'
+    }
+
+    $statusPath = Join-Path $env:ProgramData 'KingsGuard\status\sensor-service-status.json'
+    if (Test-Path -LiteralPath $statusPath -PathType Leaf) {
+        try {
+            $status = Get-Content -LiteralPath $statusPath -Raw | ConvertFrom-Json
+            $serviceError = ([string]$status.error -replace '[\r\n]+', ' ')
+            Write-Output "KG_WINDOWS_SENSOR_STATUS collector=$($status.collector_status) error=$serviceError"
+        }
+        catch {
+            Write-Output 'KG_WINDOWS_SENSOR_STATUS status-file=unreadable'
+        }
+    }
+    else {
+        Write-Output 'KG_WINDOWS_SENSOR_STATUS status-file=missing'
+    }
+
+    try {
+        $events = @(Get-WinEvent -FilterHashtable @{
+            LogName = 'System'
+            ProviderName = 'Service Control Manager'
+            StartTime = (Get-Date).AddMinutes(-10)
+        } -MaxEvents 30 -ErrorAction SilentlyContinue | Where-Object { $_.Message -match [regex]::Escape($ServiceName) } | Select-Object -First 5)
+        foreach ($event in $events) {
+            $message = ([string]$event.Message -replace '[\r\n]+', ' ')
+            if ($message.Length -gt 500) { $message = $message.Substring(0, 500) }
+            Write-Output "KG_WINDOWS_SENSOR_EVENT id=$($event.Id) message=$message"
+        }
+    }
+    catch {
+        Write-Output 'KG_WINDOWS_SENSOR_EVENT query=unavailable'
+    }
+}
+
 function Invoke-LifecycleQualification {
     if ($env:GITHUB_ACTIONS -cne 'true' -or [string]::IsNullOrWhiteSpace($env:RUNNER_TEMP) -or [string]::IsNullOrWhiteSpace($env:GITHUB_WORKSPACE)) {
         throw 'Installer lifecycle qualification is restricted to a disposable GitHub-hosted Actions runner.'
@@ -192,9 +240,15 @@ function Invoke-LifecycleQualification {
         if ($service.PathName -notlike "*$runtimePath*--sensor-service*") {
             throw 'The Windows service is not bound to the packaged, fixed KingsGuard runtime entry point.'
         }
-        Wait-ForCondition -FailureMessage 'The installed Windows sensor service did not enter Running state.' -Condition {
-            $current = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
-            return $current -and $current.Status -eq [System.ServiceProcess.ServiceControllerStatus]::Running
+        try {
+            Wait-ForCondition -FailureMessage 'The installed Windows sensor service did not enter Running state.' -TimeoutSeconds 60 -Condition {
+                $current = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
+                return $current -and $current.Status -eq [System.ServiceProcess.ServiceControllerStatus]::Running
+            }
+        }
+        catch {
+            Write-SensorServiceDiagnostics -ServiceName $serviceName
+            throw
         }
 
         # The installer launches the UI after a successful install. Close that exact

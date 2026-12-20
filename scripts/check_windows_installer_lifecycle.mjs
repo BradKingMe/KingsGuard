@@ -41,6 +41,8 @@ for (const required of [
   'KG_WINDOWS_INSTALLER_FRESH_INSTALL',
   'KG_WINDOWS_INSTALLER_IN_PLACE_UPDATE',
   'function Stop-InstalledDesktop',
+  'function Write-SensorServiceDiagnostics',
+  'KG_WINDOWS_SENSOR_SERVICE_DIAGNOSTIC',
   'KG_WINDOWS_INSTALLER_UNINSTALL',
   'KG_WINDOWS_INSTALLER_LIFECYCLE_OK',
 ]) {
