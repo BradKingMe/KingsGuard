@@ -172,6 +172,31 @@ function Write-SensorServiceDiagnostics {
     }
 }
 
+function Write-RemainingInstallDiagnostics {
+    param([Parameter(Mandatory = $true)][string]$InstallRoot)
+
+    if (-not (Test-Path -LiteralPath $InstallRoot -PathType Container)) { return }
+    try {
+        Get-ChildItem -LiteralPath $InstallRoot -Force -Recurse -File -ErrorAction SilentlyContinue |
+            Select-Object -First 20 | ForEach-Object {
+                $relativePath = $_.FullName.Substring($InstallRoot.Length).TrimStart('\')
+                Write-Output "KG_WINDOWS_INSTALLER_REMAINING_FILE path=$relativePath bytes=$($_.Length)"
+            }
+    }
+    catch {
+        Write-Output 'KG_WINDOWS_INSTALLER_REMAINING_FILE listing=unavailable'
+    }
+
+    try {
+        Get-CimInstance -ClassName Win32_Process |
+            Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($InstallRoot, [StringComparison]::OrdinalIgnoreCase) } |
+            ForEach-Object { Write-Output "KG_WINDOWS_INSTALLER_REMAINING_PROCESS pid=$($_.ProcessId) name=$($_.Name)" }
+    }
+    catch {
+        Write-Output 'KG_WINDOWS_INSTALLER_REMAINING_PROCESS listing=unavailable'
+    }
+}
+
 function Invoke-LifecycleQualification {
     if ($env:GITHUB_ACTIONS -cne 'true' -or [string]::IsNullOrWhiteSpace($env:RUNNER_TEMP) -or [string]::IsNullOrWhiteSpace($env:GITHUB_WORKSPACE)) {
         throw 'Installer lifecycle qualification is restricted to a disposable GitHub-hosted Actions runner.'
@@ -281,8 +306,14 @@ function Invoke-LifecycleQualification {
         Wait-ForCondition -FailureMessage 'The sensor service remained registered after uninstall.' -Condition {
             return -not [bool](Get-Service -Name $serviceName -ErrorAction SilentlyContinue)
         }
-        if (Test-Path -LiteralPath $installRoot) {
-            throw 'The KingsGuard installation directory remains after uninstall.'
+        try {
+            Wait-ForCondition -FailureMessage 'The KingsGuard installation directory remains after uninstall.' -TimeoutSeconds 30 -Condition {
+                return -not (Test-Path -LiteralPath $installRoot -PathType Container)
+            }
+        }
+        catch {
+            Write-RemainingInstallDiagnostics -InstallRoot $installRoot
+            throw
         }
         $programData = Join-Path $env:ProgramData 'KingsGuard'
         foreach ($relativePath in @('control\sensor-service.json', 'status\sensor-service-status.json')) {
