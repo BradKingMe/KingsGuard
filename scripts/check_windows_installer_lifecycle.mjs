@@ -62,6 +62,9 @@ const installerHooks = fs.readFileSync('desktop/installer.nsh', 'utf8')
 if (!installerHooks.includes('ReadEnvStr $R8 "KG_INSTALLER_LIFECYCLE_TRACE"')) {
   problems.push('Installer lifecycle diagnostics must be opt-in through the test-provided trace path.')
 }
+if (!installerHooks.includes('customUnInit:started')) {
+  problems.push('Installer lifecycle diagnostics must show entry into the previous uninstaller initialization path.')
+}
 if (/Remove-Item\s+(-Recurse|-Force).*(ProgramFiles|ProgramData)/i.test(runner)) {
   problems.push('The lifecycle runner must not recursively delete machine-wide KingsGuard paths.')
 }

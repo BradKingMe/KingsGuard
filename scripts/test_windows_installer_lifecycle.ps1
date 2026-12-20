@@ -42,7 +42,11 @@ function Write-LifecycleProcessSnapshot {
             foreach ($candidate in $allProcesses) {
                 $candidateId = [int]$candidate.ProcessId
                 if (($knownIds -contains [int]$candidate.ParentProcessId) -and -not ($knownIds -contains $candidateId)) {
-                    Write-Output "KG_WINDOWS_INSTALLER_PROCESS pid=$candidateId parent=$($candidate.ParentProcessId) name=$($candidate.Name)"
+                    $commandLine = ([string]$candidate.CommandLine -replace '[\r\n]+', ' ')
+                    if ($commandLine.Length -gt 512) { $commandLine = $commandLine.Substring(0, 512) }
+                    $processHandle = Get-Process -Id $candidateId -ErrorAction SilentlyContinue
+                    $windowTitle = if ($processHandle) { ([string]$processHandle.MainWindowTitle -replace '[\r\n]+', ' ') } else { '' }
+                    Write-Output "KG_WINDOWS_INSTALLER_PROCESS pid=$candidateId parent=$($candidate.ParentProcessId) name=$($candidate.Name) window=$windowTitle args=$commandLine"
                     $knownIds += $candidateId
                     $added++
                 }

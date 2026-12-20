@@ -62,6 +62,11 @@
   !insertmacro kgTrace "customInstall:completed"
 !macroend
 
+!macro customUnInit
+  !insertmacro kgTrace "customUnInit:started"
+  !insertmacro kgTrace "customUnInit:completed"
+!macroend
+
 !macro customUnInstall
   !insertmacro kgTrace "customUnInstall:started"
   nsExec::ExecToLog `"$INSTDIR\resources\runtime\KingsGuardRuntime.exe" --uninstall-sensor-service`
