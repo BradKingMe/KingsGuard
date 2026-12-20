@@ -39,10 +39,15 @@ for (const required of [
   'WaitForExit($TimeoutSeconds * 1000)',
   'KG_WINDOWS_INSTALLER_FRESH_INSTALL',
   'KG_WINDOWS_INSTALLER_IN_PLACE_UPDATE',
+  'function Stop-InstalledDesktop',
   'KG_WINDOWS_INSTALLER_UNINSTALL',
   'KG_WINDOWS_INSTALLER_LIFECYCLE_OK',
 ]) {
   if (!runner.includes(required)) problems.push(`The lifecycle runner is missing ${required}.`)
+}
+const updateStageIndex = runner.indexOf("Stage 'KG_WINDOWS_INSTALLER_IN_PLACE_UPDATE'")
+if (updateStageIndex < 0 || runner.lastIndexOf('Stop-InstalledDesktop', updateStageIndex) < 0) {
+  problems.push('The KingsGuard desktop app must be closed before testing the NSIS update path.')
 }
 if (/Start-Process[^\r\n]*-Wait/i.test(runner)) {
   problems.push('Installer lifecycle process waits must have explicit timeouts.')

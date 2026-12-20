@@ -49,6 +49,18 @@ function Invoke-LifecycleProcess {
     }
 }
 
+function Stop-InstalledDesktop {
+    $runningApps = @(Get-Process -Name 'KingsGuard' -ErrorAction SilentlyContinue)
+    foreach ($app in $runningApps) {
+        try { Stop-Process -Id $app.Id -Force -ErrorAction Stop } catch {
+            if (Get-Process -Id $app.Id -ErrorAction SilentlyContinue) { throw }
+        }
+    }
+    Wait-ForCondition -FailureMessage 'The KingsGuard desktop app remained open after it was asked to close.' -Condition {
+        return -not [bool](Get-Process -Name 'KingsGuard' -ErrorAction SilentlyContinue)
+    }
+}
+
 function Invoke-LifecycleQualification {
     if ($env:GITHUB_ACTIONS -cne 'true' -or [string]::IsNullOrWhiteSpace($env:RUNNER_TEMP) -or [string]::IsNullOrWhiteSpace($env:GITHUB_WORKSPACE)) {
         throw 'Installer lifecycle qualification is restricted to a disposable GitHub-hosted Actions runner.'
@@ -120,6 +132,11 @@ function Invoke-LifecycleQualification {
             return $current -and $current.Status -eq [System.ServiceProcess.ServiceControllerStatus]::Running
         }
 
+        # The installer launches the UI after a successful install. Close that exact
+        # KingsGuard app before exercising NSIS upgrade and uninstall paths so those
+        # tests do not wait for a hidden close-app prompt in the silent workflow.
+        Stop-InstalledDesktop
+
         # Exercise electron-builder's in-place update path. The malformed fixture cannot
         # enable collection; it only proves that an existing authorized config is retained.
         $controlPath = Join-Path $env:ProgramData 'KingsGuard\control'
@@ -140,7 +157,7 @@ function Invoke-LifecycleQualification {
             return $current -and $current.Status -eq [System.ServiceProcess.ServiceControllerStatus]::Running
         }
 
-        Get-Process -Name 'KingsGuard' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        Stop-InstalledDesktop
         Invoke-LifecycleProcess -FilePath $uninstaller -ArgumentList @('/S') -Stage 'KG_WINDOWS_INSTALLER_UNINSTALL'
         Wait-ForCondition -FailureMessage 'The sensor service remained registered after uninstall.' -Condition {
             return -not [bool](Get-Service -Name $serviceName -ErrorAction SilentlyContinue)
@@ -160,7 +177,7 @@ function Invoke-LifecycleQualification {
     finally {
         if ($installAttempted -and (Test-Path -LiteralPath $uninstaller -PathType Leaf)) {
             try {
-                Get-Process -Name 'KingsGuard' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+                Stop-InstalledDesktop
                 Invoke-LifecycleProcess -FilePath $uninstaller -ArgumentList @('/S') -Stage 'KG_WINDOWS_INSTALLER_BEST_EFFORT_CLEANUP' -TimeoutSeconds 180
             }
             catch {
