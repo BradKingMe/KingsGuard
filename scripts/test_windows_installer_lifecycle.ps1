@@ -22,6 +22,50 @@ function Wait-ForCondition {
     throw $FailureMessage
 }
 
+function Write-LifecycleTrace {
+    $tracePath = $env:KG_INSTALLER_LIFECYCLE_TRACE
+    if (-not $tracePath -or -not (Test-Path -LiteralPath $tracePath -PathType Leaf)) { return }
+    Write-Output 'KG_WINDOWS_INSTALLER_TRACE_BEGIN'
+    Get-Content -LiteralPath $tracePath | ForEach-Object { Write-Output "KG_WINDOWS_INSTALLER_TRACE $_" }
+    Write-Output 'KG_WINDOWS_INSTALLER_TRACE_END'
+}
+
+function Write-LifecycleProcessSnapshot {
+    param([Parameter(Mandatory = $true)][int]$RootProcessId)
+
+    try {
+        $allProcesses = @(Get-CimInstance -ClassName Win32_Process)
+        $knownIds = @($RootProcessId)
+        Write-Output "KG_WINDOWS_INSTALLER_PROCESS pid=$RootProcessId parent=unknown name=installer"
+        do {
+            $added = 0
+            foreach ($candidate in $allProcesses) {
+                $candidateId = [int]$candidate.ProcessId
+                if (($knownIds -contains [int]$candidate.ParentProcessId) -and -not ($knownIds -contains $candidateId)) {
+                    Write-Output "KG_WINDOWS_INSTALLER_PROCESS pid=$candidateId parent=$($candidate.ParentProcessId) name=$($candidate.Name)"
+                    $knownIds += $candidateId
+                    $added++
+                }
+            }
+        } while ($added -gt 0)
+
+        foreach ($candidate in $allProcesses | Where-Object { $_.Name -like 'KingsGuard*' }) {
+            Write-Output "KG_WINDOWS_INSTALLER_RELATED_PROCESS pid=$($candidate.ProcessId) parent=$($candidate.ParentProcessId) name=$($candidate.Name)"
+        }
+    }
+    catch {
+        Write-Output 'KG_WINDOWS_INSTALLER_PROCESS_SNAPSHOT_UNAVAILABLE'
+    }
+
+    try {
+        $service = Get-Service -Name 'KingsGuardSensorService' -ErrorAction Stop
+        Write-Output "KG_WINDOWS_INSTALLER_SENSOR_SERVICE state=$($service.Status)"
+    }
+    catch {
+        Write-Output 'KG_WINDOWS_INSTALLER_SENSOR_SERVICE state=not-registered'
+    }
+}
+
 function Invoke-LifecycleProcess {
     param(
         [Parameter(Mandatory = $true)][string]$FilePath,
@@ -31,9 +75,14 @@ function Invoke-LifecycleProcess {
     )
 
     Write-Output "${Stage}_STARTED"
+    if ($env:KG_INSTALLER_LIFECYCLE_TRACE -and (Test-Path -LiteralPath $env:KG_INSTALLER_LIFECYCLE_TRACE)) {
+        Remove-Item -LiteralPath $env:KG_INSTALLER_LIFECYCLE_TRACE -Force -ErrorAction Stop
+    }
     $process = Start-Process -FilePath $FilePath -ArgumentList $ArgumentList -PassThru -WindowStyle Hidden
     try {
         if (-not $process.WaitForExit($TimeoutSeconds * 1000)) {
+            Write-LifecycleProcessSnapshot -RootProcessId $process.Id
+            Write-LifecycleTrace
             try { $process.Kill() } catch { }
             try { [void]$process.WaitForExit(5000) } catch { }
             throw "$Stage exceeded its $TimeoutSeconds-second limit."
@@ -104,6 +153,8 @@ function Invoke-LifecycleQualification {
 
     $installAttempted = $false
     $uninstaller = Join-Path $installRoot 'Uninstall KingsGuard.exe'
+    $previousTracePath = $env:KG_INSTALLER_LIFECYCLE_TRACE
+    $env:KG_INSTALLER_LIFECYCLE_TRACE = Join-Path $env:RUNNER_TEMP "kingsguard-installer-lifecycle-$PID.log"
     try {
         $installAttempted = $true
         Invoke-LifecycleProcess -FilePath $installer -ArgumentList @('/S') -Stage 'KG_WINDOWS_INSTALLER_FRESH_INSTALL'
@@ -183,6 +234,12 @@ function Invoke-LifecycleQualification {
             catch {
                 Write-Warning 'Best-effort runner cleanup could not complete the KingsGuard uninstall.'
             }
+        }
+        if ($previousTracePath) {
+            $env:KG_INSTALLER_LIFECYCLE_TRACE = $previousTracePath
+        }
+        else {
+            Remove-Item Env:KG_INSTALLER_LIFECYCLE_TRACE -ErrorAction SilentlyContinue
         }
     }
 }

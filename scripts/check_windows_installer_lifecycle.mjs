@@ -40,6 +40,9 @@ for (const required of [
   'KG_WINDOWS_INSTALLER_FRESH_INSTALL',
   'KG_WINDOWS_INSTALLER_IN_PLACE_UPDATE',
   'function Stop-InstalledDesktop',
+  'function Write-LifecycleProcessSnapshot',
+  'function Write-LifecycleTrace',
+  'KG_INSTALLER_LIFECYCLE_TRACE',
   'KG_WINDOWS_INSTALLER_UNINSTALL',
   'KG_WINDOWS_INSTALLER_LIFECYCLE_OK',
 ]) {
@@ -54,6 +57,10 @@ if (/Start-Process[^\r\n]*-Wait/i.test(runner)) {
 }
 if (!fs.readFileSync('desktop/installer.nsh', 'utf8').includes('${ifNot} ${isUpdated}')) {
   problems.push('The NSIS uninstaller must preserve sensor configuration during update-mode uninstall.')
+}
+const installerHooks = fs.readFileSync('desktop/installer.nsh', 'utf8')
+if (!installerHooks.includes('ReadEnvStr $R8 "KG_INSTALLER_LIFECYCLE_TRACE"')) {
+  problems.push('Installer lifecycle diagnostics must be opt-in through the test-provided trace path.')
 }
 if (/Remove-Item\s+(-Recurse|-Force).*(ProgramFiles|ProgramData)/i.test(runner)) {
   problems.push('The lifecycle runner must not recursively delete machine-wide KingsGuard paths.')
